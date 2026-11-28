@@ -29,3 +29,8 @@ output "hub_network_tag" {
 output "edge_network_tag" {
   value = var.edge_network_tag
 }
+
+output "hub_leaf_ip" {
+  description = "Static internal IP of the hub's leaf-node load balancer (port 7422)."
+  value       = google_compute_address.hub_leaf.address
+}

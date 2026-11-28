@@ -1,5 +1,5 @@
-# One-time bootstrap: remote state bucket + APIs. Uses local state on purpose
-# (chicken-and-egg). Keep the generated terraform.tfstate out of Git.
+# One-time bootstrap: remote state bucket, APIs and the budget alert. Uses local state on
+# purpose (chicken-and-egg). Keep the generated terraform.tfstate out of Git.
 
 terraform {
   required_version = ">= 1.6"
@@ -22,9 +22,30 @@ variable "region" {
   default     = "europe-west1"
 }
 
+variable "billing_account" {
+  description = "Billing account ID of the project (XXXXXX-XXXXXX-XXXXXX), for the budget alert. Needs the Billing Account Costs Manager role on it."
+  type        = string
+}
+
+variable "budget_amount" {
+  description = "Monthly budget, in budget_currency. Alerts at 50, 90 and 100%, and at 100% forecast (ADR-0005)."
+  type        = number
+  default     = 10
+}
+
+variable "budget_currency" {
+  description = "Currency of the budget: must be the billing account's currency."
+  type        = string
+  default     = "EUR"
+}
+
 provider "google" {
   project = var.project_id
   region  = var.region
+  # The Budgets API refuses end-user credentials without a quota project: bill API calls to
+  # this project.
+  user_project_override = true
+  billing_project       = var.project_id
 }
 
 locals {
@@ -37,6 +58,8 @@ locals {
     "cloudresourcemanager.googleapis.com",
     "logging.googleapis.com",
     "monitoring.googleapis.com",
+    "secretmanager.googleapis.com",  # edge nodes' NATS credentials (ADR-0010)
+    "billingbudgets.googleapis.com", # the budget alert below
   ]
 }
 
@@ -67,6 +90,46 @@ resource "google_storage_bucket" "tfstate" {
   }
 }
 
+data "google_project" "this" {
+  project_id = var.project_id
+}
+
+# Spend is the risk of a personal cloud project (ADR-0005): alert before and after the
+# budget is reached. Email goes to the billing account's admins and users.
+resource "google_billing_budget" "orbit" {
+  billing_account = var.billing_account
+  display_name    = "orbit ${var.project_id}"
+
+  budget_filter {
+    projects = ["projects/${data.google_project.this.number}"]
+  }
+
+  amount {
+    specified_amount {
+      currency_code = var.budget_currency
+      units         = tostring(var.budget_amount)
+    }
+  }
+
+  threshold_rules {
+    threshold_percent = 0.5
+  }
+  threshold_rules {
+    threshold_percent = 0.9
+  }
+  threshold_rules {
+    threshold_percent = 1.0
+  }
+  # Warn before the money is spent, from the month's trend.
+  threshold_rules {
+    threshold_percent = 1.0
+    spend_basis       = "FORECASTED_SPEND"
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
 output "state_bucket" {
-  value = google_storage_bucket.tfstate.name
+  description = "Terraform state bucket: the -backend-config of envs/dev and the GCP_STATE_BUCKET repository variable."
+  value       = google_storage_bucket.tfstate.name
 }

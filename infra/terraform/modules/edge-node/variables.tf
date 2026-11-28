@@ -5,10 +5,20 @@ variable "name_prefix" {
 }
 
 variable "nodes" {
-  description = "Edge nodes to create, keyed by node ID (e.g. sat-1)."
+  description = "Edge nodes to create, keyed by node ID (a DNS-1123 label, e.g. sat-1). labels are the node's orbit.io/* labels (ORBIT_NODE_LABELS), which Fleets select on."
   type = map(object({
     machine_type = optional(string)
+    labels       = optional(map(string), {})
   }))
+
+  validation {
+    condition     = alltrue([for id in keys(var.nodes) : can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", id))])
+    error_message = "Node IDs must be DNS-1123 labels: they name the EdgeNode and are a NATS subject token."
+  }
+  validation {
+    condition     = alltrue(flatten([for n in values(var.nodes) : [for k in keys(n.labels) : startswith(k, "orbit.io/")]]))
+    error_message = "Node labels must start with orbit.io/: the agent refuses others (ADR-0007)."
+  }
 }
 
 variable "zone" {
@@ -54,4 +64,20 @@ variable "labels" {
   description = "Labels on every VM, on top of orbit-node-id and orbit-role."
   type        = map(string)
   default     = {}
+}
+
+variable "hub_leaf_url" {
+  description = "The hub's leaf-node URL, e.g. nats-leaf://10.10.0.5:7422 (network module's hub_leaf_ip)."
+  type        = string
+}
+
+variable "gitops_repo" {
+  description = "GitHub repository (owner/name) the VMs bootstrap Flux from. Public: fetched without credentials."
+  type        = string
+}
+
+variable "gitops_ref" {
+  description = "Branch, tag or commit of gitops_repo used for the bootstrap apply. Flux then follows the branch in gitops/clusters/edge/flux-system."
+  type        = string
+  default     = "main"
 }
