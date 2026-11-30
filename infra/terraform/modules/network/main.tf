@@ -25,6 +25,16 @@ resource "google_compute_subnetwork" "this" {
 # load balancer restricted with loadBalancerSourceRanges (see gitops/platform/nats-hub).
 # GKE manages the matching firewall rules itself; nothing else is opened here.
 
+# The internal load balancer's address, reserved here so that it is known before the hub
+# runs: edge VMs get it in their startup script, and the nats-leafnodes Service is given it
+# through the orbit-hub ConfigMap (LEAF_LB_IP). Internal addresses cost nothing.
+resource "google_compute_address" "hub_leaf" {
+  name         = "${var.name}-hub-leaf"
+  region       = var.region
+  subnetwork   = google_compute_subnetwork.this.id
+  address_type = "INTERNAL"
+}
+
 # SSH only through Identity-Aware Proxy (no public SSH).
 resource "google_compute_firewall" "iap_ssh" {
   name      = "${var.name}-iap-ssh"

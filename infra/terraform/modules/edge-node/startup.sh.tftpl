@@ -1,17 +1,72 @@
 #!/usr/bin/env bash
-# Rendered by Terraform. Installs a pinned k3s single-node cluster on first boot.
+# Rendered by Terraform (edge-node module): the node joins the fleet from this script alone,
+# the same sequence as `make fleet-up` for a k3d satellite (gitops/README.md):
+#   1. k3s, pinned;
+#   2. the orbit-node ConfigMap: NODE_ID, NODE_LABELS, HUB_LEAF_URL;
+#   3. the nats-leaf-creds Secret, read from Secret Manager with the VM's own service account;
+#   4. the single bootstrap apply of gitops/clusters/edge/flux-system.
+# It runs at every boot (spot VMs are preempted and restarted) and every step is idempotent.
+# Logs: journalctl -u google-startup-scripts, or the serial console.
 set -euo pipefail
 
-if command -v k3s >/dev/null 2>&1; then
-  echo "k3s already installed, skipping"
-  exit 0
+log() { echo "orbit-edge: $*"; }
+
+NODE_ID="${node_id}"
+NODE_LABELS="${node_labels}"
+HUB_LEAF_URL="${hub_leaf_url}"
+SECRET="${secret_name}" # projects/<number>/secrets/<id>
+REPO="${gitops_repo}"
+REF="${gitops_ref}"
+K="k3s kubectl"
+
+# 1. k3s
+if ! command -v k3s >/dev/null 2>&1; then
+  log "installing k3s ${k3s_version}"
+  curl -sfL https://get.k3s.io |
+    INSTALL_K3S_VERSION="${k3s_version}" \
+      INSTALL_K3S_EXEC="server --disable traefik --node-label orbit.io/node-id=$NODE_ID --write-kubeconfig-mode 0640" \
+      sh -
+fi
+until $K get nodes >/dev/null 2>&1; do sleep 2; done
+log "k3s ready"
+
+# 2. The node's per-node values (substituted by Flux postBuild).
+$K create namespace flux-system --dry-run=client -o yaml | $K apply --server-side -f - >/dev/null
+$K -n flux-system create configmap orbit-node \
+  --from-literal=NODE_ID="$NODE_ID" --from-literal=NODE_LABELS="$NODE_LABELS" \
+  --from-literal=HUB_LEAF_URL="$HUB_LEAF_URL" --dry-run=client -o yaml |
+  $K apply --server-side --force-conflicts -f - >/dev/null
+log "orbit-node ConfigMap applied"
+
+# 3. Its NATS credentials (ADR-0010), unless already there. The administrator uploads them
+# after the VM is created (hack/gcp/upload-node-creds.sh): wait for them rather than fail.
+$K create namespace nats --dry-run=client -o yaml | $K apply --server-side -f - >/dev/null
+if ! $K -n nats get secret nats-leaf-creds >/dev/null 2>&1; then
+  creds=$(mktemp -p /run) # tmpfs, mode 0600: never on disk
+  trap 'rm -f "$creds"' EXIT
+  until
+    token=$(curl -sf -H 'Metadata-Flavor: Google' \
+      http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token |
+      sed -n 's/.*"access_token" *: *"\([^"]*\)".*/\1/p') &&
+      curl -sf -H "Authorization: Bearer $token" \
+        "https://secretmanager.googleapis.com/v1/$SECRET/versions/latest:access" |
+      sed -n 's/.*"data" *: *"\([^"]*\)".*/\1/p' | base64 -d >"$creds" 2>/dev/null &&
+      [ -s "$creds" ]
+  do
+    log "waiting for NATS credentials in Secret Manager ($SECRET)"
+    sleep 30
+  done
+  $K -n nats create secret generic nats-leaf-creds --from-file=node.creds="$creds" >/dev/null
+  rm -f "$creds"
+  log "nats-leaf-creds Secret created"
 fi
 
-curl -sfL https://get.k3s.io | \
-  INSTALL_K3S_VERSION="${k3s_version}" \
-  INSTALL_K3S_EXEC="server --disable traefik --node-label orbit.io/node-id=${node_id} --write-kubeconfig-mode 0640" \
-  sh -
-
-# Flux is bootstrapped afterwards from CI / hack/scripts (needs a GitHub token, never
-# stored in VM metadata).
-echo "orbit edge node ${node_id} ready"
+# 4. Flux, from the public repository: the committed flux-system, applied once; Flux then
+# manages itself from Git. Fetched as an archive (no git on the VM).
+src=$(mktemp -d)
+curl -sfL "https://codeload.github.com/$REPO/tar.gz/$REF" | tar -xz -C "$src" --strip-components=1
+# The first pass creates the Flux CRDs; the sync objects need them registered.
+$K apply --server-side --force-conflicts -k "$src/gitops/clusters/edge/flux-system" >/dev/null 2>&1 ||
+  { sleep 5; $K apply --server-side --force-conflicts -k "$src/gitops/clusters/edge/flux-system" >/dev/null; }
+rm -rf "$src"
+log "node $NODE_ID bootstrapped from $REPO@$REF"

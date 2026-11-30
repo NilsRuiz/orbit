@@ -70,6 +70,9 @@ metadata:
     networking.gke.io/load-balancer-type: "Internal"
 spec:
   type: LoadBalancer
+  # The address Terraform reserved (network module, hub_leaf_ip), so that edge VMs know it
+  # from boot. Empty by default: any address (k3d).
+  loadBalancerIP: "${LEAF_LB_IP:=}"
   # Edge nodes only. Default: the GCP edge subnet (infra/terraform/modules/network
   # nodes_cidr); a cluster overrides it in its orbit-hub ConfigMap (gitops/README.md).
   loadBalancerSourceRanges:

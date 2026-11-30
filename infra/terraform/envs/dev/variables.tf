@@ -47,10 +47,18 @@ variable "edge_nodes" {
   description = "Edge nodes to create, keyed by node ID (a DNS-1123 label, e.g. sat-1)."
   type = map(object({
     machine_type = optional(string)
+    labels       = optional(map(string), {})
   }))
+  # The same constellations as the docker compose and k3d fleets (hack/demo/fleet.yaml).
   default = {
-    sat-1 = {}
-    sat-2 = {}
-    sat-3 = {}
+    sat-1 = { labels = { "orbit.io/constellation" = "alpha" } }
+    sat-2 = { labels = { "orbit.io/constellation" = "alpha" } }
+    sat-3 = { labels = { "orbit.io/constellation" = "beta" } }
   }
+}
+
+variable "gitops_ref" {
+  description = "Ref of github_repository the edge VMs bootstrap Flux from (main, or a branch to try a change)."
+  type        = string
+  default     = "main"
 }

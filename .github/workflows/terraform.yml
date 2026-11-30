@@ -22,6 +22,14 @@ jobs:
             terraform -chdir="$d" validate
             echo "::endgroup::"
           done
+      - name: terraform test (offline, mock provider)
+        run: |
+          for d in infra/terraform/modules/*; do
+            [ -d "$d/tests" ] || continue
+            echo "::group::$d"
+            terraform -chdir="$d" test
+            echo "::endgroup::"
+          done
       - uses: terraform-linters/setup-tflint@v6
         with:
           tflint_version: v0.66.0 # pinned: "latest" lets a new release turn CI red

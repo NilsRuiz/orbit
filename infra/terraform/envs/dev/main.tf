@@ -57,13 +57,16 @@ module "hub" {
 module "edge" {
   source = "../../modules/edge-node"
 
-  name_prefix = "orbit-dev"
-  nodes       = var.edge_nodes
-  zone        = var.zone
-  subnet_id   = module.network.subnet_id
-  network_tag = module.network.edge_network_tag
-  k3s_version = var.k3s_version
-  labels      = local.labels
+  name_prefix  = "orbit-dev"
+  nodes        = var.edge_nodes
+  zone         = var.zone
+  subnet_id    = module.network.subnet_id
+  network_tag  = module.network.edge_network_tag
+  k3s_version  = var.k3s_version
+  hub_leaf_url = "nats-leaf://${module.network.hub_leaf_ip}:7422"
+  gitops_repo  = var.github_repository
+  gitops_ref   = var.gitops_ref
+  labels       = local.labels
 }
 
 module "github_oidc" {
