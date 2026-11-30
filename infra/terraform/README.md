@@ -76,6 +76,10 @@ the [pricing calculator](https://cloud.google.com/products/calculator) and the b
 | Disks, ~95 GB pd-standard | ~$0.005/h |
 | **Total** | **~$0.09/h, about $0.30 for a 3-hour session** |
 
+**The budget alert counts the cost before credits** (free trial, GKE free tier), so it fires
+on what the project uses, not only on what is billed. It reads higher than the bill: it
+includes the GKE management fee (~$0.10/h) that the free tier credit covers.
+
 Between sessions, after `terraform destroy`, only the state bucket remains: a few cents a
 month. The internal static IP and Secret Manager stay within the free tier.
 

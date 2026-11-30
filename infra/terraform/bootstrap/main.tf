@@ -106,6 +106,9 @@ resource "google_billing_budget" "orbit" {
 
   budget_filter {
     projects = ["projects/${data.google_project.this.number}"]
+    # Alert on the gross cost: net of credits (free trial, GKE free tier), spend stays
+    # near zero and no alert would fire until the credits run out.
+    credit_types_treatment = "EXCLUDE_ALL_CREDITS"
   }
 
   amount {
