@@ -62,7 +62,7 @@ clusters. Flux substitutes them (`postBuild`):
 | ConfigMap (`flux-system`) | Cluster | Keys |
 |---|---|---|
 | `orbit-node` | each edge cluster, required | `NODE_ID` (DNS-1123 label), `NODE_LABELS` (`orbit.io/*`, comma-separated), `HUB_LEAF_URL` |
-| `orbit-hub` | the hub, optional | `LEAF_SOURCE_RANGE`: who may open a leaf connection, default the GCP edge subnet `10.10.0.0/20` |
+| `orbit-hub` | the hub, optional | `LEAF_SOURCE_RANGE`: who may open a leaf connection, default the GCP edge subnet `10.10.0.0/20`. `LEAF_LB_IP`: the leaf port's address, reserved by Terraform (`hub_leaf_ip`) so that edge VMs know it from boot; default none (k3d) |
 
 **NATS credentials** ([ADR-0010](../docs/adr/0010-nats-per-node-credentials.md)) are
 Secrets created before the bootstrap apply. They are issued with `orbit-creds`

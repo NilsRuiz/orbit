@@ -1,37 +1,88 @@
 # Infrastructure (Terraform, GCP)
 
 ```
-bootstrap/        one-time: state bucket + required APIs (local state)
+bootstrap/        one-time: state bucket, required APIs, budget alert (local state)
 modules/
-  network/        VPC, subnet with pod/service ranges, firewall, optional Cloud NAT
+  network/        VPC, subnet with pod/service ranges, IAP SSH, optional Cloud NAT,
+                  the hub leaf port's static internal IP
   gke-hub/        zonal GKE Standard cluster + spot node pool + least-privilege SA
-  edge-node/      N spot VMs running k3s (simulated satellites)
+  edge-node/      N spot VMs running k3s that join the fleet on their own: one service
+                  account and one Secret Manager secret per node
   github-oidc/    Workload Identity Federation for GitHub Actions (no JSON keys)
 envs/
   dev/            composition of the modules, remote state in GCS
 ```
 
-## First run
+## A session, from nothing to a running fleet
+
+You run every `apply` and `destroy`; nothing applies from CI or from Claude (CLAUDE.md).
+Requirements: `terraform`, `gcloud`, `kubectl`, `go`, `jq`.
 
 ```bash
-gcloud auth application-default login
+gcloud auth login && gcloud auth application-default login
 
-# 1. Bootstrap (once)
+# 1. Bootstrap, once per project: state bucket, APIs, budget alert.
 cd infra/terraform/bootstrap
-terraform init && terraform apply -var project_id=<PROJECT_ID>
+terraform init
+terraform apply -var project_id=<PROJECT_ID> -var billing_account=<BILLING_ACCOUNT_ID>
 
-# 2. Environment
+# 2. The environment: network, hub cluster, edge VMs, CI identity.
 cd ../envs/dev
 cp terraform.tfvars.example terraform.tfvars   # edit values
 terraform init -backend-config="bucket=<PROJECT_ID>-orbit-tfstate"
+terraform plan                                  # review it before applying
 terraform apply
 
-# 3. Always, after a demo session
+# 3. NATS keys, once, kept offline and backed up (ADR-0010).
+(cd ../../../agent && go run ./cmd/orbit-creds init)
+
+# 4. The hub: kubeconfig, orbit-hub ConfigMap, NATS Secrets, the single Flux apply.
+../../../hack/gcp/bootstrap-hub.sh
+
+# 5. The edge nodes' credentials, into their Secret Manager secrets. Each VM waits for its
+#    secret, then joins the hub by itself.
+PROJECT_ID=<PROJECT_ID> ../../../hack/gcp/upload-node-creds.sh
+
+# 6. Always, after the session.
 terraform destroy
 ```
 
+- **Steps 4 and 5 can run in either order.** The VMs start as soon as step 2 finishes, then
+  wait for their credentials and for the hub (`journalctl -u google-startup-scripts` on a
+  VM, through IAP SSH).
+- **An edge VM joins the fleet from its startup script alone**
+  (`modules/edge-node/startup.sh.tftpl`), the same sequence as `make fleet-up` for k3d:
+  1. k3s;
+  2. its `orbit-node` ConfigMap;
+  3. its NATS credentials, read from Secret Manager with **its own** service account (the
+     only secret it may read);
+  4. the bootstrap apply of `gitops/clusters/edge/flux-system`, fetched as an archive of
+     `github_repository` at `gitops_ref`.
+- **Secrets and the Terraform state**: Terraform creates the secrets empty, and
+  `upload-node-creds.sh` adds their values. No secret enters the Terraform state.
+
+## Cost
+
+An **estimate** from europe-west1 list prices, **not verified against a bill**. Check it with
+the [pricing calculator](https://cloud.google.com/products/calculator) and the budget alert.
+
+| Resource | While running |
+|---|---|
+| GKE zonal cluster management | covered by the free tier credit (one zonal cluster per billing account) |
+| Hub node, e2-standard-2 spot | ~$0.02/h |
+| 3 edge VMs, e2-small spot | ~$0.015/h |
+| Internal load balancer (leaf port) | ~$0.025/h |
+| External IPv4 (hub node, 3 VMs) | ~$0.02/h |
+| Disks, ~95 GB pd-standard | ~$0.005/h |
+| **Total** | **~$0.09/h, about $0.30 for a 3-hour session** |
+
+Between sessions, after `terraform destroy`, only the state bucket remains: a few cents a
+month. The internal static IP and Secret Manager stay within the free tier.
+
+## CI
+
 After step 2, set four repository variables (Settings → Secrets and variables → Actions →
-Variables), so CI runs `terraform plan` on pull requests with no stored key (Workload
+Variables). CI then runs `terraform plan` on pull requests with no stored key (Workload
 Identity Federation):
 
 | Variable | Value |
@@ -44,6 +95,17 @@ Identity Federation):
 The CI service account can only read (`roles/viewer`, `roles/iam.securityReviewer`) and use
 the state bucket: CI plans, it never applies.
 
-Provider versions are locked in each root module's `.terraform.lock.hcl` (Linux and macOS,
-amd64 and arm64). Upgrade them with `terraform init -upgrade`, then `terraform providers
-lock` for the four platforms, in a PR.
+## Checks and versions
+
+- `make verify-tf`: fmt, validate, and tflint with `.tflint.hcl`, which requires a type and a
+  description on every variable.
+- **`modules/edge-node/tests`**: offline `terraform test` with a mock provider. It checks one
+  service account and one secret per node, the rendered startup script, and the
+  node ID and label validations. Run it from the module directory:
+  `terraform init -backend=false && terraform test`.
+- **Provider versions** are locked in each root module's `.terraform.lock.hcl` (Linux and
+  macOS, amd64 and arm64). Upgrade them with `terraform init -upgrade`, then `terraform
+  providers lock` for the four platforms, in a PR.
+- **`remove_default_node_pool` (gke-hub) is deprecated in provider 8.** Its replacement,
+  `initial_node_count = 0`, needs GKE ≥ 1.36.4: switch once the first plan shows the
+  version of the `REGULAR` channel.

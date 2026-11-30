@@ -19,24 +19,23 @@ variables {
 run "each_node_has_its_own_service_account_and_secret" {
   command = apply
 
+  # For every node, not only the first: a mix-up between nodes is the risk.
   assert {
-    condition     = google_compute_instance.node["sat-1"].service_account[0].email == google_service_account.edge["sat-1"].email
-    error_message = "sat-1's VM must run as sat-1's service account."
+    condition = alltrue([for id, vm in google_compute_instance.node :
+    vm.service_account[0].email == google_service_account.edge[id].email])
+    error_message = "Each VM must run as its own node's service account."
   }
   assert {
-    condition     = google_service_account.edge["sat-1"].email != google_service_account.edge["sat-2"].email
+    condition     = length(distinct([for sa in google_service_account.edge : sa.email])) == length(var.nodes)
     error_message = "Nodes must not share a service account: it could read every node's credentials."
   }
   assert {
-    condition     = google_secret_manager_secret_iam_member.nats_creds["sat-1"].member == "serviceAccount:${google_service_account.edge["sat-1"].email}"
-    error_message = "sat-1's secret must be readable by sat-1's service account."
+    condition = alltrue([for id, b in google_secret_manager_secret_iam_member.nats_creds :
+    b.member == "serviceAccount:${google_service_account.edge[id].email}" && b.secret_id == google_secret_manager_secret.nats_creds[id].id])
+    error_message = "Each node's secret must be readable by that node's service account only."
   }
   assert {
-    condition     = google_secret_manager_secret_iam_member.nats_creds["sat-1"].secret_id == google_secret_manager_secret.nats_creds["sat-1"].id
-    error_message = "sat-1's binding must be on sat-1's secret, not another node's."
-  }
-  assert {
-    condition     = google_secret_manager_secret_iam_member.nats_creds["sat-1"].role == "roles/secretmanager.secretAccessor"
+    condition     = alltrue([for b in google_secret_manager_secret_iam_member.nats_creds : b.role == "roles/secretmanager.secretAccessor"])
     error_message = "A node only reads its secret: secretAccessor, nothing wider."
   }
 }
