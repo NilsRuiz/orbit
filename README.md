@@ -191,7 +191,8 @@ make dev-down
 - [x] Repository skeleton, ADRs, CI scaffolding
 - [x] **Phase 1** — agent: desired-state watch, persisted A/B state, dead man's switch
 - [x] **Phase 2** — operator: `EdgeNode` registration from heartbeats, `Rollout` waves
-- [ ] **Phase 3** — GCP: Terraform hub + edge VMs, Flux bootstrap, OIDC from CI
+- [x] **Phase 3** — GCP: Terraform hub + edge VMs, Flux bootstrap, OIDC from CI
+  ([cloud demo](docs/runbooks/cloud-demo.md))
 - [ ] **Phase 4** — SRE: SLOs (Sloth), alerting, Grafana dashboards
 - [ ] **Phase 5** — Chaos: link cuts / latency / bandwidth, a written postmortem
 - [ ] **Phase 6** — Second provider for edge nodes (Scaleway) behind the same module interface
