@@ -1,0 +1,19 @@
+# A release is a pull request that changes targetVersion: the decision to deploy is
+# reviewed and recorded in Git. Flux applies it, the operator rolls it out wave by wave.
+# Versions: payload/versions.tsv (6.6.6 never becomes healthy, to show a halted rollout).
+apiVersion: fleet.orbit.io/v1alpha1
+kind: Rollout
+metadata:
+  name: payload
+spec:
+  fleetRef: constellation-alpha
+  targetVersion: "1.0.0"
+  waves:
+    - percent: 50 # one canary out of two satellites
+      pauseFor: 1m # soak before the rest of the fleet
+    - percent: 100
+  healthGate:
+    maxFailurePercent: 0
+    # Longer than the agents' verify window (ORBIT_VERIFY_TIMEOUT: 90s on edge clusters,
+    # gitops/apps/agent), or the gate would fail before the agent's verdict.
+    timeout: 3m
