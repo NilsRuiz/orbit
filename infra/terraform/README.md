@@ -103,8 +103,9 @@ Identity Federation):
 | `GCP_STATE_BUCKET` | output `state_bucket` of `bootstrap` |
 | `GCP_PROJECT_ID` | the project ID |
 
-The CI service account can only read (`roles/viewer`, `roles/iam.securityReviewer`) and use
-the state bucket: CI plans, it never applies.
+The CI service account can only read: the project (`roles/viewer`,
+`roles/iam.securityReviewer`) and the state (`roles/storage.objectViewer`, as it plans with
+`-lock=false`). CI plans, it never applies.
 
 The CI identity is in `bootstrap`, so it outlives the sessions: in `envs/dev`, each teardown
 deleted its Workload Identity pool, and GCP keeps a deleted pool's ID reserved for 30 days

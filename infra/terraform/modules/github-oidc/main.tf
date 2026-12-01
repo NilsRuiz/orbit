@@ -44,8 +44,10 @@ resource "google_project_iam_member" "ci_roles" {
   member   = "serviceAccount:${google_service_account.ci.email}"
 }
 
+# Read only: CI plans with -lock=false (.github/workflows/terraform.yml), so it never writes
+# a lock or a state.
 resource "google_storage_bucket_iam_member" "ci_state" {
   bucket = var.state_bucket
-  role   = "roles/storage.objectAdmin"
+  role   = "roles/storage.objectViewer"
   member = "serviceAccount:${google_service_account.ci.email}"
 }
