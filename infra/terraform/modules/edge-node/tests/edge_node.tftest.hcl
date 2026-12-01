@@ -63,6 +63,15 @@ run "startup_script_gets_the_node_values" {
     condition     = strcontains(google_compute_instance.node["sat-2"].metadata_startup_script, "INSTALL_K3S_VERSION=\"v1.37.2+k3s1\"")
     error_message = "k3s must be the pinned version."
   }
+  # A download failing at boot stopped the script until the next boot (#91, first GCP run).
+  assert {
+    condition     = strcontains(google_compute_instance.node["sat-2"].metadata_startup_script, "retry install_k3s")
+    error_message = "The k3s install must be retried: a failed download at boot must not stop the script."
+  }
+  assert {
+    condition     = strcontains(google_compute_instance.node["sat-2"].metadata_startup_script, "retry fetch_repo")
+    error_message = "The repository download must be retried: a failed download at boot must not stop the script."
+  }
   assert {
     condition     = !strcontains(google_compute_instance.node["sat-2"].metadata_startup_script, "$${")
     error_message = "A bash $${...} escape was left unrendered."

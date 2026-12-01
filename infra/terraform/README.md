@@ -58,6 +58,9 @@ terraform destroy
      only secret it may read);
   4. the bootstrap apply of `gitops/clusters/edge/flux-system`, fetched as an archive of
      `github_repository` at `gitops_ref`.
+
+  Every download is retried every 15 s until it succeeds: a link down at boot delays the
+  node, it does not stop it. Changing the script replaces the VMs (they keep no state).
 - **Secrets and the Terraform state**: Terraform creates the secrets empty, and
   `upload-node-creds.sh` adds their values. No secret enters the Terraform state.
 
