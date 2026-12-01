@@ -23,9 +23,11 @@ resource "google_container_cluster" "this" {
   network    = var.network_id
   subnetwork = var.subnet_id
 
-  # We manage our own node pool below.
-  remove_default_node_pool = true
-  initial_node_count       = 1
+  # No default node pool: we manage our own below. initial_node_count = 0 needs GKE
+  # 1.36.4-gke.1469000 or later (the REGULAR channel's default was 1.36.4-gke.2377000 on
+  # 2026-12-01); it replaces the deprecated remove_default_node_pool, which created a node
+  # only to delete it.
+  initial_node_count = 0
 
   deletion_protection = var.deletion_protection
 

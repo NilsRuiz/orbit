@@ -122,6 +122,6 @@ with `-var github_repository=…`: it adds 7 resources and changes none.
 - **Provider versions** are locked in each root module's `.terraform.lock.hcl` (Linux and
   macOS, amd64 and arm64). Upgrade them with `terraform init -upgrade`, then `terraform
   providers lock` for the four platforms, in a PR.
-- **`remove_default_node_pool` (gke-hub) is deprecated in provider 8.** Its replacement,
-  `initial_node_count = 0`, needs GKE ≥ 1.36.4: switch once the first plan shows the
-  version of the `REGULAR` channel.
+- **The hub has no default node pool** (`initial_node_count = 0`, gke-hub), which needs GKE
+  ≥ 1.36.4-gke.1469000. The `REGULAR` channel's default is newer; if a cluster creation
+  fails on it, check `gcloud container get-server-config --zone <zone>`.
