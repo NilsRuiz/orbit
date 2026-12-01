@@ -90,8 +90,12 @@ resource "google_storage_bucket" "tfstate" {
   }
 }
 
+# Read at apply, once the APIs are enabled: on a new project, Cloud Resource Manager is
+# disabled until this configuration enables it, and reading it at plan fails.
 data "google_project" "this" {
   project_id = var.project_id
+
+  depends_on = [google_project_service.apis]
 }
 
 # Spend is the risk of a personal cloud project (ADR-0005): alert before and after the
@@ -102,6 +106,9 @@ resource "google_billing_budget" "orbit" {
 
   budget_filter {
     projects = ["projects/${data.google_project.this.number}"]
+    # Alert on the gross cost: net of credits (free trial, GKE free tier), spend stays
+    # near zero and no alert would fire until the credits run out.
+    credit_types_treatment = "EXCLUDE_ALL_CREDITS"
   }
 
   amount {
