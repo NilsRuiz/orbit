@@ -147,7 +147,7 @@ make fleet-demo-apply             # same Fleet and Rollout as above → 1.1.0
 make fleet-release VERSION=6.6.6  # never ready on the canary: rolled back, rollout halted
 make fleet-release VERSION=1.2.0
 make fleet-link-cut NODE=sat-1    # silent radio loss to the hub
-make fleet-release VERSION=1.3.0  # sat-1 is pending; the rest of the fleet updates
+make fleet-release VERSION=1.3.0  # sat-1 is pending: the rollout waits for it if it is the canary
 make fleet-link-restore NODE=sat-1
 make fleet-down
 ```
@@ -155,6 +155,13 @@ make fleet-down
 `kubectl --context k3d-orbit-fleet-sat-1 -n payload get deploy payload -L
 app.kubernetes.io/version` shows what a satellite actually runs. Details are in
 [hack/k3d/README.md](hack/k3d/README.md).
+
+### The same rollout on GCP
+
+A GKE hub and three edge VMs, releases as pull requests on
+[`gitops/fleets/dev`](gitops/fleets/dev): about $0.09/h, torn down after each session.
+The procedure, with the timings of a real run, is in
+[docs/runbooks/cloud-demo.md](docs/runbooks/cloud-demo.md).
 
 ### The agent alone
 

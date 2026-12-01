@@ -9,3 +9,10 @@ One file per alert, named after the alert. Each runbook answers:
 
 Planned: `EdgeNodeSilent.md`, `RolloutHalted.md`, `HubNatsJetStreamDegraded.md`,
 `ErrorBudgetBurnFast.md`.
+
+## Procedures
+
+Step-by-step operations, not tied to an alert:
+
+- [`cloud-demo.md`](cloud-demo.md): bring up the GCP fleet, release through pull
+  requests, a bad version and a satellite out of range, then tear it all down.
