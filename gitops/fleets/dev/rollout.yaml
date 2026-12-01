@@ -7,7 +7,7 @@ metadata:
   name: payload
 spec:
   fleetRef: constellation-alpha
-  targetVersion: "1.0.0"
+  targetVersion: "1.1.0"
   waves:
     - percent: 50 # one canary out of two satellites
       pauseFor: 1m # soak before the rest of the fleet
