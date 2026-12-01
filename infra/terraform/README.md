@@ -1,7 +1,8 @@
 # Infrastructure (Terraform, GCP)
 
 ```
-bootstrap/        one-time: state bucket, required APIs, budget alert (local state)
+bootstrap/        one-time, never torn down: state bucket, required APIs, budget alert,
+                  CI identity (local state)
 modules/
   network/        VPC, subnet with pod/service ranges, IAP SSH, optional Cloud NAT,
                   the hub leaf port's static internal IP
@@ -21,12 +22,13 @@ Requirements: `terraform`, `gcloud`, `kubectl`, `go`, `jq`.
 ```bash
 gcloud auth login && gcloud auth application-default login
 
-# 1. Bootstrap, once per project: state bucket, APIs, budget alert.
+# 1. Bootstrap, once per project: state bucket, APIs, budget alert, CI identity.
 cd infra/terraform/bootstrap
 terraform init
-terraform apply -var project_id=<PROJECT_ID> -var billing_account=<BILLING_ACCOUNT_ID>
+terraform apply -var project_id=<PROJECT_ID> -var billing_account=<BILLING_ACCOUNT_ID> \
+  -var github_repository=<OWNER>/orbit
 
-# 2. The environment: network, hub cluster, edge VMs, CI identity.
+# 2. The environment: network, hub cluster, edge VMs.
 cd ../envs/dev
 cp terraform.tfvars.example terraform.tfvars   # edit values
 terraform init -backend-config="bucket=<PROJECT_ID>-orbit-tfstate"
@@ -90,19 +92,24 @@ month. The internal static IP and Secret Manager stay within the free tier.
 
 ## CI
 
-After step 2, set four repository variables (Settings → Secrets and variables → Actions →
+After step 1, set four repository variables (Settings → Secrets and variables → Actions →
 Variables). CI then runs `terraform plan` on pull requests with no stored key (Workload
 Identity Federation):
 
 | Variable | Value |
 |---|---|
-| `GCP_WIF_PROVIDER` | output `github_wif_provider` |
-| `GCP_CI_SA` | output `github_ci_service_account` |
+| `GCP_WIF_PROVIDER` | output `github_wif_provider` of `bootstrap` |
+| `GCP_CI_SA` | output `github_ci_service_account` of `bootstrap` |
 | `GCP_STATE_BUCKET` | output `state_bucket` of `bootstrap` |
 | `GCP_PROJECT_ID` | the project ID |
 
 The CI service account can only read (`roles/viewer`, `roles/iam.securityReviewer`) and use
 the state bucket: CI plans, it never applies.
+
+The CI identity is in `bootstrap`, so it outlives the sessions: in `envs/dev`, each teardown
+deleted its Workload Identity pool, and GCP keeps a deleted pool's ID reserved for 30 days
+(#122). On a bootstrap applied before this, run `terraform init` (new module), then apply
+with `-var github_repository=…`: it adds 7 resources and changes none.
 
 ## Checks and versions
 

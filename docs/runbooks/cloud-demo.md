@@ -16,7 +16,7 @@ A full session takes about 3 hours. **Always end with [Teardown](#teardown).**
 | `gcloud components install gke-gcloud-auth-plugin` | `kubectl` authenticates to GKE through it |
 | `kustomize`, `kubeconform` | without them `make verify-gitops` skips its checks (CI still runs them) |
 | A GCP project with billing, `gcloud auth login`, `gcloud auth application-default login`, `gcloud auth application-default set-quota-project <PROJECT_ID>` | Terraform uses the application default credentials; the Budgets API needs a quota project |
-| The bootstrap applied, `envs/dev/terraform.tfvars` filled ([infra/terraform/README.md](../../infra/terraform/README.md)) | state bucket, APIs, budget |
+| The bootstrap applied, `envs/dev/terraform.tfvars` filled ([infra/terraform/README.md](../../infra/terraform/README.md)) | state bucket, APIs, budget, CI identity |
 | NATS keys: `(cd agent && go run ./cmd/orbit-creds init)`, backed up | they sign every credential of the fleet ([ADR-0010](../adr/0010-nats-per-node-credentials.md)) |
 
 `master_authorized_cidrs` takes your **IPv4** (`curl -4 https://ifconfig.me`): the GKE
@@ -27,7 +27,7 @@ dynamic IP: update `terraform.tfvars` and apply (in place, about a minute).
 
 ```bash
 cd infra/terraform/envs/dev
-terraform plan -out=dev.tfplan      # review: 30 to add
+terraform plan -out=dev.tfplan      # review: 23 to add
 terraform apply dev.tfplan          # ~10 min, mostly the GKE control plane
 cd ../../../..
 hack/gcp/bootstrap-hub.sh           # kubeconfig, orbit-hub ConfigMap, NATS Secrets, Flux
@@ -137,7 +137,7 @@ kubectl --context $C -n flux-system patch kustomization nats-hub --type merge -p
 kubectl --context $C -n nats delete service nats-leafnodes
 kubectl --context $C -n nats delete pvc --all
 gcloud compute forwarding-rules list --project <PROJECT_ID>   # empty after ~1 min
-cd infra/terraform/envs/dev && terraform destroy               # 30 destroyed
+cd infra/terraform/envs/dev && terraform destroy               # 23 destroyed
 ```
 
 Then check that nothing billable is left (everything empty):
@@ -149,14 +149,14 @@ done
 gcloud container clusters list --project <PROJECT_ID> --format='value(name)'
 ```
 
-Left on purpose: the bootstrap (state bucket, budget, APIs), and the project's `default`
+Left on purpose: the bootstrap (state bucket, budget, APIs, CI identity), and the project's `default`
 network created by Google (free).
 
 ## Known issues
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `apply` after a `destroy`: `Error 409 … WorkloadIdentityPool … already exists` | a deleted pool stays reserved 30 days | `gcloud iam workload-identity-pools undelete github-actions --location=global`, same for the provider `github`, then `terraform import` both; lasting fix: #122 |
+| `apply` after a `destroy`: `Error 409 … WorkloadIdentityPool … already exists` | a deleted pool stays reserved 30 days; the CI identity was in `envs/dev` | fixed by #122: it is in `bootstrap` now, never torn down |
 | An edge VM's startup script stops on `Download failed` | a download at boot failed, before #114 | fixed: downloads are retried every 15 s |
 | `kubectl`: `gke-gcloud-auth-plugin not found` | plugin missing, or `gcloud`'s directory not on `PATH` | install it; check `command -v gcloud` |
 | `kubectl` times out | your IP changed | update `master_authorized_cidrs`, `terraform apply` |

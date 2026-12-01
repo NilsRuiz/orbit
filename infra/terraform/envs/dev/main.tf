@@ -68,11 +68,3 @@ module "edge" {
   gitops_ref   = var.gitops_ref
   labels       = local.labels
 }
-
-module "github_oidc" {
-  source = "../../modules/github-oidc"
-
-  project_id        = var.project_id
-  github_repository = var.github_repository
-  state_bucket      = var.state_bucket
-}

@@ -1,5 +1,5 @@
-# One-time bootstrap: remote state bucket, APIs and the budget alert. Uses local state on
-# purpose (chicken-and-egg). Keep the generated terraform.tfstate out of Git.
+# One-time bootstrap: remote state bucket, APIs, the budget alert and the CI identity. Uses
+# local state on purpose (chicken-and-egg). Keep the generated terraform.tfstate out of Git.
 
 terraform {
   required_version = ">= 1.6"
@@ -37,6 +37,11 @@ variable "budget_currency" {
   description = "Currency of the budget: must be the billing account's currency."
   type        = string
   default     = "EUR"
+}
+
+variable "github_repository" {
+  description = "owner/repo whose GitHub Actions may plan with the CI identity, e.g. jdoe/orbit."
+  type        = string
 }
 
 provider "google" {
@@ -134,6 +139,32 @@ resource "google_billing_budget" "orbit" {
   }
 
   depends_on = [google_project_service.apis]
+}
+
+# The CI identity (Workload Identity Federation, no JSON key) lives here, not in envs/dev:
+# envs/dev is torn down after each session, and GCP keeps a deleted pool's ID reserved for
+# 30 days, so recreating it failed with 409. Here it lasts, like the repository variables
+# that point to it.
+module "github_oidc" {
+  source = "../modules/github-oidc"
+
+  project_id        = var.project_id
+  github_repository = var.github_repository
+  state_bucket      = google_storage_bucket.tfstate.name
+  # Not "github-actions": that ID, used by envs/dev before, may still be reserved.
+  pool_id = "github-ci"
+
+  depends_on = [google_project_service.apis]
+}
+
+output "github_wif_provider" {
+  description = "Workload Identity provider: the GCP_WIF_PROVIDER repository variable."
+  value       = module.github_oidc.workload_identity_provider
+}
+
+output "github_ci_service_account" {
+  description = "CI service account: the GCP_CI_SA repository variable."
+  value       = module.github_oidc.service_account_email
 }
 
 output "state_bucket" {
