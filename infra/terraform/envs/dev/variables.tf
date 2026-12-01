@@ -15,11 +15,6 @@ variable "zone" {
   default     = "europe-west1-b"
 }
 
-variable "state_bucket" {
-  type        = string
-  description = "Output of infra/terraform/bootstrap."
-}
-
 variable "github_repository" {
   type        = string
   description = "owner/repo, e.g. jdoe/orbit."

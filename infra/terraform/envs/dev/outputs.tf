@@ -12,13 +12,3 @@ output "edge_nodes" {
   description = "Edge nodes: VM name, internal IP, service account, and the Secret Manager secret of their NATS credentials."
   value       = module.edge.nodes
 }
-
-output "github_wif_provider" {
-  description = "Workload Identity provider: the GCP_WIF_PROVIDER repository variable."
-  value       = module.github_oidc.workload_identity_provider
-}
-
-output "github_ci_service_account" {
-  description = "CI service account: the GCP_CI_SA repository variable."
-  value       = module.github_oidc.service_account_email
-}

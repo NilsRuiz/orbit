@@ -63,7 +63,6 @@ jobs:
         run: |
           terraform plan -input=false -no-color -lock=false \
             -var project_id=${{ vars.GCP_PROJECT_ID }} \
-            -var state_bucket=${{ vars.GCP_STATE_BUCKET }} \
             -var github_repository=${{ github.repository }} | tee plan.txt
       - uses: actions/github-script@v7
         with:
