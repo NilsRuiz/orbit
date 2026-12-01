@@ -7,7 +7,9 @@
 #   2. the orbit-hub ConfigMap: LEAF_LB_IP, the address Terraform reserved for the leaf port;
 #   3. the NATS Secrets (ADR-0010): the hub's auth config and the operator's credentials,
 #      issued with orbit-creds from the keys in $ORBIT_NATS_KEYS (never printed);
-#   4. the single apply of gitops/clusters/hub/flux-system. Flux does the rest from Git.
+#   4. the single apply of gitops/clusters/hub-dev/flux-system. Flux does the rest from Git,
+#      including the fleets and rollouts of gitops/fleets/dev. Re-running it on a hub
+#      bootstrapped from gitops/clusters/hub moves that hub to hub-dev.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -65,8 +67,8 @@ secret operator-system orbit-operator-nats operator.creds operator
 
 log "Flux: the single bootstrap apply"
 # The first pass creates the Flux CRDs; the sync objects need them registered.
-kubectl apply --server-side --force-conflicts -k "$root/gitops/clusters/hub/flux-system" >/dev/null 2>&1 ||
-  { sleep 5; kubectl apply --server-side --force-conflicts -k "$root/gitops/clusters/hub/flux-system" >/dev/null; }
+kubectl apply --server-side --force-conflicts -k "$root/gitops/clusters/hub-dev/flux-system" >/dev/null 2>&1 ||
+  { sleep 5; kubectl apply --server-side --force-conflicts -k "$root/gitops/clusters/hub-dev/flux-system" >/dev/null; }
 
-log "done. Follow it with: flux get kustomizations --watch (flux-system, nats-hub, operator)"
+log "done. Follow it with: flux get kustomizations --watch (flux-system, nats-hub, operator, fleets)"
 log "then upload the edge nodes' credentials: hack/gcp/upload-node-creds.sh"

@@ -43,6 +43,8 @@ terraform apply
 #    secret, then joins the hub by itself.
 PROJECT_ID=<PROJECT_ID> ../../../hack/gcp/upload-node-creds.sh
 
+# Releases are pull requests on gitops/fleets/dev/rollout.yaml (gitops/README.md).
+
 # 6. Always, after the session.
 terraform destroy
 ```

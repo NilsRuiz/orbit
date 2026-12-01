@@ -1,0 +1,7 @@
+# What is deployed to the fleets of the dev environment (the GKE hub of
+# infra/terraform/envs/dev). The only directory a release changes.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - fleet.yaml
+  - rollout.yaml

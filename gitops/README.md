@@ -3,8 +3,9 @@
 ```
 flux/           Flux v2.10.1 components (generated), shared by every cluster
 clusters/
-  hub/          entrypoint of the hub cluster
+  hub/          entrypoint shared by every hub (the k3d fleet uses it alone)
     flux-system/  Flux itself and what it syncs, managed by Flux
+  hub-dev/      the GKE hub of infra/terraform/envs/dev: hub/, plus fleets/dev
   edge/         entrypoint shared by every edge cluster (per-node values via postBuild)
     flux-system/
 platform/
@@ -12,6 +13,9 @@ platform/
   operator/     orbit-operator (operator/config/default, released image, in-cluster NATS)
   nats-leaf/    NATS leaf node on each edge node
   monitoring/   kube-prometheus-stack, not deployed until Phase 4 (SLOs, dashboards)
+fleets/
+  dev/          what is deployed to the dev fleets: Fleet constellation-alpha, Rollout
+                payload. The only directory a release changes
 apps/
   payload/      where the payload's versions come from (OCIRepository), how they are
                 applied (Kustomization), and the agent's RBAC
@@ -29,8 +33,8 @@ write token per cluster.
 comes from Git.
 
 ```bash
-kubectl apply --server-side -k gitops/clusters/hub/flux-system
-flux get kustomizations --watch   # flux-system, then nats-hub, then operator
+kubectl apply --server-side -k gitops/clusters/hub-dev/flux-system   # hack/gcp/bootstrap-hub.sh
+flux get kustomizations --watch   # flux-system, then nats-hub, then operator, then fleets
 ```
 
 - **Why the exception**: Flux cannot install itself from Git before it exists. This applies
@@ -83,6 +87,17 @@ kubectl -n nats create secret generic nats-leaf-creds --from-file=node.creds=sat
 
 Adding a satellite changes nothing on the hub: issue its credentials, create its Secret,
 bootstrap it.
+
+## Releasing on the cloud fleet
+
+**A release is a pull request** that changes `targetVersion` in
+[`fleets/dev/rollout.yaml`](fleets/dev/rollout.yaml): the decision to deploy is reviewed and
+recorded in Git. Once it is merged, Flux applies the Rollout (within a minute) and the
+operator rolls it out wave by wave. To stop a bad release, merge a PR with a version that is
+good; never `kubectl edit` the Rollout, Flux would put Git's version back.
+
+The k3d fleet syncs `clusters/hub` alone, without `fleets/`: its demo sets its Rollout by
+hand (`make fleet-demo-apply`, `make fleet-release`).
 
 Versions of the `payload` app on edge nodes are **not** changed through Git. Each version
 is a signed OCI artifact built from [`payload/`](../payload/). The operator writes the

@@ -1,0 +1,11 @@
+# The satellites of constellation alpha: the edge VMs labelled so by Terraform
+# (infra/terraform/envs/dev, edge_nodes): sat-1 and sat-2. sat-3, in constellation beta, is
+# never touched by a rollout of this fleet.
+apiVersion: fleet.orbit.io/v1alpha1
+kind: Fleet
+metadata:
+  name: constellation-alpha
+spec:
+  selector:
+    matchLabels:
+      orbit.io/constellation: alpha

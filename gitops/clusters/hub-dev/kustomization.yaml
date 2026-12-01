@@ -1,0 +1,10 @@
+# Entrypoint of the dev environment's hub (GKE, infra/terraform/envs/dev): the shared hub,
+# plus what is deployed to its fleets. The k3d fleet uses gitops/clusters/hub alone, so its
+# demo can still change its Rollout by hand (hack/k3d/README.md).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../hub
+  - fleets.yaml
+patches:
+  - path: flux-system/sync-path.yaml
