@@ -11,6 +11,29 @@ set -euo pipefail
 
 log() { echo "orbit-edge: $*"; }
 
+# A download that fails at boot (the network not up yet, GitHub unreachable) is retried, not
+# fatal: under set -e the script would stop, and run again only at the next boot. Commands
+# run as an `until` condition do not trigger set -e; pipefail keeps their pipelines' failures.
+retry() {
+  until "$@"; do
+    log "$1 failed, retrying in 15s"
+    sleep 15
+  done
+}
+
+install_k3s() {
+  curl -sfL https://get.k3s.io |
+    INSTALL_K3S_VERSION="${k3s_version}" \
+      INSTALL_K3S_EXEC="server --disable traefik --node-label orbit.io/node-id=$NODE_ID --write-kubeconfig-mode 0640" \
+      sh -
+}
+
+# The repository at REF, as an archive (no git on the VM), into the directory $1.
+fetch_repo() {
+  rm -rf "$1" && mkdir -p "$1" &&
+    curl -sfL "https://codeload.github.com/$REPO/tar.gz/$REF" | tar -xz -C "$1" --strip-components=1
+}
+
 NODE_ID="${node_id}"
 NODE_LABELS="${node_labels}"
 HUB_LEAF_URL="${hub_leaf_url}"
@@ -22,10 +45,7 @@ K="k3s kubectl"
 # 1. k3s
 if ! command -v k3s >/dev/null 2>&1; then
   log "installing k3s ${k3s_version}"
-  curl -sfL https://get.k3s.io |
-    INSTALL_K3S_VERSION="${k3s_version}" \
-      INSTALL_K3S_EXEC="server --disable traefik --node-label orbit.io/node-id=$NODE_ID --write-kubeconfig-mode 0640" \
-      sh -
+  retry install_k3s
 fi
 until $K get nodes >/dev/null 2>&1; do sleep 2; done
 log "k3s ready"
@@ -62,9 +82,9 @@ if ! $K -n nats get secret nats-leaf-creds >/dev/null 2>&1; then
 fi
 
 # 4. Flux, from the public repository: the committed flux-system, applied once; Flux then
-# manages itself from Git. Fetched as an archive (no git on the VM).
+# manages itself from Git.
 src=$(mktemp -d)
-curl -sfL "https://codeload.github.com/$REPO/tar.gz/$REF" | tar -xz -C "$src" --strip-components=1
+retry fetch_repo "$src"
 # The first pass creates the Flux CRDs; the sync objects need them registered.
 $K apply --server-side --force-conflicts -k "$src/gitops/clusters/edge/flux-system" >/dev/null 2>&1 ||
   { sleep 5; $K apply --server-side --force-conflicts -k "$src/gitops/clusters/edge/flux-system" >/dev/null; }
