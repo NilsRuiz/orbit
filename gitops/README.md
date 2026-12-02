@@ -105,6 +105,12 @@ kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3000:80
 kubectl -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9090
 ```
 
+**Dashboards**, in Grafana's *Orbit* folder (`platform/monitoring/dashboards`, loaded by
+its sidecar): **Fleet** (nodes in range, versions, last contact), **Rollouts** (each
+rollout's nodes, update outcomes, delivery latency against the SLO's 30 s, status
+ingestion), **SLOs** (objective, 30-day budget left, burn rate, firing alerts). Every
+panel says what it shows. `make verify-slo` checks each panel's query with promtool.
+
 - **Retention: 2 days, no disk.** The cloud hub lives for a session. The SLOs' 30-day
   windows need a long-lived hub: a PVC (`prometheusSpec.storageSpec`) and
   `retention: 30d`.

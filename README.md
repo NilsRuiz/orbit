@@ -163,6 +163,17 @@ A GKE hub and three edge VMs, releases as pull requests on
 The procedure, with the timings of a real run, is in
 [docs/runbooks/cloud-demo.md](docs/runbooks/cloud-demo.md).
 
+### Watching the fleet
+
+The hub's Grafana (`gitops/README.md`, "Monitoring") shows the fleet from what the agents
+report ([ADR-0011](docs/adr/0011-fleet-telemetry-from-the-hub.md)), and three SLOs with
+burn-rate alerts and runbooks ([ADR-0012](docs/adr/0012-slos-generated-with-sloth.md)).
+Captured on the k3d fleet after two bad releases stopped at the canary and a good one:
+
+| Fleet | Rollouts | SLOs |
+|---|---|---|
+| [![Fleet dashboard](docs/images/dashboards/fleet.png)](docs/images/dashboards/fleet.png) | [![Rollouts dashboard](docs/images/dashboards/rollouts.png)](docs/images/dashboards/rollouts.png) | [![SLOs dashboard](docs/images/dashboards/slos.png)](docs/images/dashboards/slos.png) |
+
 ### The agent alone
 
 Without the operator, `make desired` writes a node's desired state directly:
