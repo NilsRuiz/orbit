@@ -14,13 +14,15 @@ action=${1:?usage: link.sh cut|blackhole|restore|degrade <node>}
 node=${2:?missing node, e.g. sat-2}
 leaf="orbit-leaf-${node}"
 net="orbit-net"
+# Pinned: the same image as hack/k3d/linkchaos.sh (ADR-0013).
+NETSHOOT=nicolaka/netshoot:v0.17@sha256:7c6d613e96cbd29bc74f2d1d35035eeb2ec5e7b1cfbbc3277bd697bc3db7b40a
 
 # Runs a shell snippet inside the leaf's network namespace. The snippet can use $hub (the
 # hub's IP) and $dev (the leaf interface that routes to the hub).
 in_leaf_netns() {
   local hub_ip
   hub_ip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"${net}\").IPAddress}}" orbit-hub)
-  docker run --rm --net "container:${leaf}" --cap-add NET_ADMIN nicolaka/netshoot \
+  docker run --rm --net "container:${leaf}" --cap-add NET_ADMIN "$NETSHOOT" \
     sh -c "hub=${hub_ip}; dev=\$(ip route get \$hub | awk '{for(i=1;i<=NF;i++) if(\$i==\"dev\") print \$(i+1)}'); $1"
 }
 

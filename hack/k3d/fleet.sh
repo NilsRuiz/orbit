@@ -5,7 +5,14 @@
 #   fleet.sh up                    create or update the fleet (idempotent)
 #   fleet.sh down                  delete it
 #   fleet.sh link-cut <node>       silently drop the node's traffic to the hub's leaf port
-#   fleet.sh link-restore <node>   restore it
+#   fleet.sh link-degrade <node> [delay] [jitter] [loss]
+#                                  latency and loss on that link, each direction
+#                                  (default 800ms 200ms 20%)
+#   fleet.sh link-throttle <node> <rate>
+#                                  bandwidth on that link, each direction (e.g. 32kbit)
+#   fleet.sh link-flap <node> <up> <down>
+#                                  orbits: in range <up>, cut <down> (e.g. 4m 6m), until Ctrl-C
+#   fleet.sh link-restore <node>   undo all of them
 #
 # SOURCE=github (default): the clusters pull main from GitHub, as in the cloud.
 # SOURCE=local: they pull this working tree, served from a local OCI registry, to try a
@@ -26,6 +33,8 @@ SOURCE=${SOURCE:-github}
 LINK_RULE=orbit-fleet-link-cut
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
+# shellcheck source=hack/k3d/linkchaos.sh
+. "$root/hack/k3d/linkchaos.sh"
 log() { echo "==> $*"; }
 kc() { kubectl --context "k3d-$1" "${@:2}"; }
 
@@ -248,13 +257,16 @@ down() {
 # The satellite's node container drops its traffic to and from the hub's leaf port: a
 # silent radio loss, like `make link-blackhole` in docker compose. The leaf's pings detect
 # it (ADR-0006); the agent keeps its local leaf, and kubectl still reaches the satellite.
-link() { # link <cut|restore> <node>
-  local node=$2 ip
-  [[ " ${SATS[*]} " == *" $node "* ]] || { echo "unknown node: $node (${SATS[*]})" >&2; exit 2; }
+sat_box() { # sat_box <node>: the satellite's node container
+  [[ " ${SATS[*]} " == *" $1 "* ]] || { echo "unknown node: $1 (${SATS[*]})" >&2; exit 2; }
+  echo "k3d-orbit-fleet-$1-server-0"
+}
+
+cut_rules() { # cut_rules <cut|uncut> <node>
+  local box ip r
+  box=$(sat_box "$2")
   ip=$(hub_leaf_ip)
-  local box="k3d-orbit-fleet-$node-server-0"
   local rules=("-d $ip -p tcp --dport 7422" "-s $ip -p tcp --sport 7422")
-  local r
   # raw PREROUTING, not FORWARD: kube-router (k3s network policies) periodically moves its
   # own jump back to the top of FORWARD, and its chain accepts pod traffic before a DROP
   # there. The cut then silently ended after a minute or two. raw PREROUTING is the first
@@ -270,7 +282,49 @@ link() { # link <cut|restore> <node>
       docker exec "$box" iptables -t raw -I PREROUTING $r -m comment --comment "$LINK_RULE" -j DROP
     fi
   done
-  if [ "$1" = cut ]; then log "$node: link cut (traffic to $ip:7422 silently dropped)"; else log "$node: link restored"; fi
+}
+
+link() { # link <cut|restore> <node>
+  local node=$2
+  if [ "$1" = cut ]; then
+    cut_rules cut "$node"
+    log "$node: link cut (traffic to $(hub_leaf_ip):7422 silently dropped)"
+  else
+    cut_rules uncut "$node"
+    linkchaos_clear "$(sat_box "$node")" "$(hub_leaf_ip)"
+    log "$node: link restored (no cut, no shaping)"
+  fi
+}
+
+# Latency, loss and bandwidth on the same link only, in each direction (ADR-0013): image
+# pulls and Flux keep a clean network. Each call replaces the previous shaping; a cut
+# (link-cut, link-flap) is independent of it and combines with it.
+link_degrade() { # link_degrade <node> [delay] [jitter] [loss]
+  local delay=${2:-800ms} jitter=${3:-200ms} loss=${4:-20%}
+  linkchaos_shape "$(sat_box "$1")" "$(hub_leaf_ip)" 7422 delay "$delay" "$jitter" loss "$loss"
+  log "$1: link degraded ($delay ± $jitter and $loss loss, each direction)"
+}
+
+link_throttle() { # link_throttle <node> <rate>
+  linkchaos_shape "$(sat_box "$1")" "$(hub_leaf_ip)" 7422 rate "$2"
+  log "$1: link throttled ($2, each direction)"
+}
+
+# Orbits: in range for <up>, then out of range (a silent cut) for <down>, until stopped.
+# Ctrl-C leaves the node in range; shaping set before stays.
+link_flap() { # link_flap <node> <up> <down>
+  local node=$1 up=$2 down=$3
+  sat_box "$node" >/dev/null
+  trap 'cut_rules uncut "$node"; echo "$(date -u +%H:%M:%SZ) $node: in range (stopped)"; exit 0' INT TERM
+  log "$node: orbiting, $up in range, $down out of range (Ctrl-C to stop)"
+  while :; do
+    cut_rules uncut "$node"
+    echo "$(date -u +%H:%M:%SZ) $node: in range"
+    sleep "$up" & wait $!
+    cut_rules cut "$node"
+    echo "$(date -u +%H:%M:%SZ) $node: out of range"
+    sleep "$down" & wait $!
+  done
 }
 
 case ${1:-} in
@@ -278,5 +332,8 @@ case ${1:-} in
   down) down ;;
   link-cut) link cut "${2:?node}" ;;
   link-restore) link restore "${2:?node}" ;;
-  *) echo "usage: $0 up|down|link-cut <node>|link-restore <node>" >&2; exit 2 ;;
+  link-degrade) link_degrade "${2:?node}" "${@:3}" ;;
+  link-throttle) link_throttle "${2:?node}" "${3:?rate, e.g. 32kbit}" ;;
+  link-flap) link_flap "${2:?node}" "${3:?time in range, e.g. 4m}" "${4:?time out of range, e.g. 6m}" ;;
+  *) echo "usage: $0 up|down|link-cut|link-degrade|link-throttle|link-flap|link-restore <node> [args]" >&2; exit 2 ;;
 esac
