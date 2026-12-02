@@ -220,13 +220,18 @@ func (in *Ingester) applyHeartbeat(ctx context.Context, id string, hb Heartbeat,
 			return err
 		}
 		next := en.Status.DeepCopy()
-		if hb.Current != "" {
-			next.CurrentVersion = hb.Current
+		// Heartbeats and status events are applied concurrently: a heartbeat received
+		// before a status event can be applied after it. Older than the last contact, it
+		// only counts as contact, as applyStatus does for an old event.
+		if en.Status.LastSeen == nil || !seen.Before(en.Status.LastSeen.Time) {
+			if hb.Current != "" {
+				next.CurrentVersion = hb.Current
+			}
+			if hb.Phase != "" {
+				next.Phase = hb.Phase
+			}
+			next.RolloutID = hb.RolloutID
 		}
-		if hb.Phase != "" {
-			next.Phase = hb.Phase
-		}
-		next.RolloutID = hb.RolloutID
 		return in.writeStatus(ctx, en, next, seen)
 	})
 }

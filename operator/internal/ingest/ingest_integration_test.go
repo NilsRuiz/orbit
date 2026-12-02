@@ -515,6 +515,31 @@ func TestStatusOlderThanLastSeenOnlyAdvancesSequence(t *testing.T) {
 	}
 }
 
+// A heartbeat received before a status event but applied after it (the two are handled
+// concurrently; a write conflict makes the heartbeat retry) must not overwrite the newer
+// state with its older one. Found as TestStatusEvents failing on main.
+func TestHeartbeatOlderThanLastSeenKeepsTheNewerState(t *testing.T) {
+	h := startHub(t)
+	// Heartbeats are received "an hour ago", status events are stored now: every
+	// heartbeat is older than the status events.
+	run(t, h, newClock(time.Now().Add(-time.Hour)))
+	name := nodeName(t, "sat")
+	registered(t, h, name, Heartbeat{Current: "1.0.0", Phase: "idle"})
+	seq := status(t, h, Status{NodeID: name, Phase: "rolled-back", Current: "1.0.0", RolloutID: "r-1", Message: "unhealthy"})
+	eventually(t, "status applied", func() bool {
+		en, _ := get(t, name)
+		return en.Status.ObservedStatusSeq == int64(seq) && en.Status.Phase == "rolled-back"
+	})
+
+	heartbeat(t, h, name, Heartbeat{NodeID: name, Current: "1.0.0", Phase: "idle"})
+	barrier(t, h)
+
+	en, _ := get(t, name)
+	if en.Status.Phase != "rolled-back" || en.Status.RolloutID != "r-1" {
+		t.Errorf("status = %+v, want the status event's rolled-back and r-1 kept", en.Status)
+	}
+}
+
 // TestFirstContactIsNotARestore covers a race found on the local fleet: the EdgeNode
 // controller can mark a just-registered node Unreachable (never seen) before the
 // ingester writes its first status. That first contact is not "back in contact".
