@@ -13,6 +13,7 @@ platform/
   operator/     orbit-operator (operator/config/default, released image, in-cluster NATS)
   nats-leaf/    NATS leaf node on each edge node
   monitoring/   kube-prometheus-stack on the hub: Prometheus, Alertmanager, Grafana
+  slos/         Orbit's SLOs: Sloth specs (specs/) and the rules generated from them
 fleets/
   dev/          what is deployed to the dev fleets: Fleet constellation-alpha, Rollout
                 payload. The only directory a release changes
@@ -118,6 +119,24 @@ kubectl -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9090
   (`platform/operator/monitor.yaml`). The operator's certificate is self-signed, so the
   scrape skips its verification: encrypted and authenticated, but the server's identity
   is not checked. cert-manager would remove that (#139).
+
+### SLOs
+
+Three SLOs on the operator's metrics ([ADR-0012](../docs/adr/0012-slos-generated-with-sloth.md),
+[`platform/slos/specs/orbit.yaml`](platform/slos/specs/orbit.yaml)):
+
+| SLO | Bad event / all | Objective (30 days) |
+|---|---|---|
+| `updates-never-brick` | an update left stuck (neither converged nor rolled back) | 99.9 % |
+| `desired-delivery` | a reachable node acknowledging its desired state after more than 30 s | 99 % |
+| `status-ingestion` | a status message rejected or not applied on first delivery | 99.9 % |
+
+Each has a page and a ticket burn-rate alert. The rules in `platform/slos/rules` are
+generated: change the spec, run `make slo-generate`, commit both. `make verify-slo` (and
+CI) regenerates them, fails on any difference, and checks them with promtool. A node out of
+range is never an error. With few events, one stuck node burns a 99.9 % budget at once:
+that is the honest reading of a small fleet. Alertmanager has no receiver yet: alerts are
+seen in its UI and in Grafana.
 
 ## Releasing on the cloud fleet
 

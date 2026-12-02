@@ -29,3 +29,4 @@ infra/terraform/modules/**/.terraform.lock.hcl
 
 # Claude Code personal settings
 .claude/settings.local.json
+.cache/

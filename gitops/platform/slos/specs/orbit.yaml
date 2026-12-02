@@ -1,0 +1,80 @@
+# Orbit's SLOs (ADR-0012), on the fleet's metrics that the operator exports (ADR-0011,
+# operator/README.md "Metrics"). Sloth generates ../rules from this file: after a change,
+# run `make slo-generate` and commit both; CI fails if they differ.
+#
+# They are measured on what Orbit promises to the team releasing to the fleet:
+# an update never leaves a node broken, a reachable node gets its desired state quickly,
+# the hub does not lose what nodes report. A node out of range is never an error.
+#
+# Low traffic: a small fleet produces few events, so one stuck node out of a few dozen
+# updates burns a 99.9 % budget at once. That is the honest reading of a small fleet.
+apiVersion: sloth.slok.dev/v1
+kind: PrometheusServiceLevel
+metadata:
+  name: orbit
+  namespace: monitoring
+spec:
+  service: orbit
+  labels:
+    owner: orbit
+  slos:
+    - name: updates-never-brick
+      objective: 99.9
+      description: >-
+        A node's update ends healthy: on the new version, or rolled back by the node
+        itself (the safety net working). Bad: stuck, i.e. acknowledged but neither
+        converged nor rolled back within the health gate's timeout.
+      sli:
+        events:
+          errorQuery: sum(rate(orbit_node_updates_total{result="stuck"}[{{.window}}]))
+          totalQuery: sum(rate(orbit_node_updates_total[{{.window}}]))
+      alerting:
+        name: OrbitUpdatesBrickBudgetBurn
+        annotations:
+          summary: Updates are leaving nodes stuck faster than the error budget allows.
+          runbook_url: https://github.com/NilsRuiz/orbit/blob/main/docs/runbooks/ErrorBudgetBurnFast.md
+        pageAlert:
+          labels: { severity: page }
+        ticketAlert:
+          labels: { severity: ticket }
+
+    - name: desired-delivery
+      objective: 99
+      description: >-
+        A reachable node acknowledges a new desired state within 30 s: from the later of
+        its wave's start and its return in range.
+      sli:
+        events:
+          # Deliveries slower than 30 s: all of them minus the le="30" bucket.
+          errorQuery: >-
+            sum(rate(orbit_desired_delivery_seconds_count[{{.window}}]))
+            - sum(rate(orbit_desired_delivery_seconds_bucket{le="30"}[{{.window}}]))
+          totalQuery: sum(rate(orbit_desired_delivery_seconds_count[{{.window}}]))
+      alerting:
+        name: OrbitDesiredDeliveryBudgetBurn
+        annotations:
+          summary: Reachable nodes take more than 30 s to get their desired state.
+          runbook_url: https://github.com/NilsRuiz/orbit/blob/main/docs/runbooks/ErrorBudgetBurnFast.md
+        pageAlert:
+          labels: { severity: page }
+        ticketAlert:
+          labels: { severity: ticket }
+
+    - name: status-ingestion
+      objective: 99.9
+      description: >-
+        The hub processes the status messages nodes send. Bad: rejected for good
+        (invalid) or not applied on first delivery (retry).
+      sli:
+        events:
+          errorQuery: sum(rate(orbit_status_messages_total{result=~"invalid|retry"}[{{.window}}]))
+          totalQuery: sum(rate(orbit_status_messages_total[{{.window}}]))
+      alerting:
+        name: OrbitStatusIngestionBudgetBurn
+        annotations:
+          summary: The hub fails to process nodes' status messages.
+          runbook_url: https://github.com/NilsRuiz/orbit/blob/main/docs/runbooks/ErrorBudgetBurnFast.md
+        pageAlert:
+          labels: { severity: page }
+        ticketAlert:
+          labels: { severity: ticket }

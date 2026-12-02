@@ -11,7 +11,7 @@ help: ## Show this help
 	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z_-]+:.*##/ {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2} /^##@/ {printf "\n\033[1m%s\033[0m\n", substr($$0, 5)}' $(MAKEFILE_LIST)
 
 ##@ Quality gates (same checks as CI)
-verify: verify-go verify-tf verify-gitops verify-shell ## Run every quality gate
+verify: verify-go verify-tf verify-gitops verify-slo verify-shell ## Run every quality gate
 
 verify-go: ## gofmt, go vet, golangci-lint, go test -race (agent, operator)
 	@for m in agent operator; do \
@@ -45,6 +45,27 @@ verify-gitops: ## kustomize build | kubeconform for every kustomization
 	for k in $$(find gitops -name kustomization.yaml -exec dirname {} \;); do \
 	  echo "==> $$k"; kustomize build $$k | kubeconform -strict -summary -ignore-missing-schemas || exit 1; \
 	done
+
+# Sloth, pinned by digest (ADR-0012): run from its image, nothing to install.
+SLOTH := docker run --rm -u $$(id -u):$$(id -g) -v "$(CURDIR)/gitops/platform/slos:/slos" \
+  ghcr.io/slok/sloth:v0.16.0@sha256:f0f0075b0d45c1cf684e92947508cc1d5bf573925f785f803a439b2306c8b9a5
+
+slo-generate: ## Generate the SLOs' Prometheus rules from their Sloth specs (gitops/platform/slos)
+	@mkdir -p gitops/platform/slos/rules
+	$(SLOTH) generate -i /slos/specs -o /slos/rules
+
+# promtool from the Prometheus the hub runs (kube-prometheus-stack 93.4.1), pinned by digest.
+PROMTOOL := docker run --rm -u $$(id -u):$$(id -g) -v "$(CURDIR)/.cache/promrules:/rules:ro" --entrypoint promtool \
+  quay.io/prometheus/prometheus:v3.16.0@sha256:9332054523223e2ddc18d8101799d54a4a8d823b030c53216f063a6c117773cd
+
+verify-slo: ## The committed SLO rules match their specs, and promtool accepts them
+	@$(MAKE) -s slo-generate >/dev/null 2>&1 || { echo "sloth generate failed: run make slo-generate"; exit 1; }
+	@git diff --quiet -- gitops/platform/slos/rules && test -z "$$(git ls-files --others --exclude-standard gitops/platform/slos/rules)" \
+	  || { git status --short gitops/platform/slos/rules; echo "SLO rules out of date: run make slo-generate and commit"; exit 1; }
+	@# promtool reads rule groups: each PrometheusRule's spec, unindented.
+	@rm -rf .cache/promrules && mkdir -p .cache/promrules && for f in gitops/platform/slos/rules/*.yaml; do \
+	  sed -n '/^spec:/,$$p' "$$f" | sed '1d; s/^  //' > ".cache/promrules/$$(basename $$f)"; done
+	@$(PROMTOOL) check rules $$(cd .cache/promrules && ls *.yaml | sed 's|^|/rules/|')
 
 verify-shell: ## shellcheck all scripts
 	shellcheck hack/scripts/*.sh hack/k3d/*.sh hack/payload/*.sh hack/gcp/*.sh .claude/hooks/*.sh
@@ -161,6 +182,6 @@ tf-apply: ## Terraform apply (TF_ENV=dev)
 tf-destroy: ## Destroy everything — run after each demo session!
 	terraform -chdir=$(TF_DIR) destroy
 
-.PHONY: help verify verify-go verify-tf verify-gitops verify-shell agent-test agent-lint agent-build dev-up dev-down logs desired status \
+.PHONY: help verify verify-go verify-tf verify-gitops verify-slo slo-generate verify-shell agent-test agent-lint agent-build dev-up dev-down logs desired status \
         link-cut link-blackhole link-restore link-degrade hub-up hub-down demo-apply demo-release demo-watch \
         fleet-up fleet-down fleet-demo-apply fleet-release fleet-watch fleet-link-cut fleet-link-restore tf-fmt tf-plan tf-apply tf-destroy

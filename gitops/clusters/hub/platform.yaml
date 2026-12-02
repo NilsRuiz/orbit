@@ -55,3 +55,19 @@ spec:
   sourceRef:
     kind: GitRepository
     name: flux-system
+---
+# The SLOs' recording rules and burn-rate alerts (ADR-0012), on the operator's metrics.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: slos
+  namespace: flux-system
+spec:
+  dependsOn:
+    - name: monitoring
+  interval: 10m
+  path: ./gitops/platform/slos
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
