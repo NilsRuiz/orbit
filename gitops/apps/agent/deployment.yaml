@@ -51,8 +51,22 @@ spec:
           volumeMounts:
             - name: state
               mountPath: /var/lib/orbit
-          # No probes yet: the agent has no health endpoint, and the distroless image has
-          # no shell for an exec probe. Tracked with the agent's metrics endpoint (#101).
+          ports:
+            - name: http
+              containerPort: 8080 # ORBIT_HTTP_ADDR: /healthz, /readyz, /metrics
+          # Liveness fails only when the agent is hung (a Reconcile past the verify timeout
+          # + 2 min, or a stalled heartbeat loop), never on a link outage to the hub:
+          # restarting would not bring the link back (agent/README.md, "Health and metrics").
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 2
+            failureThreshold: 3
+          # Ready once local start-up is done; it never waits for the hub.
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 2
           resources:
             requests: { cpu: 10m, memory: 32Mi }
             limits: { memory: 128Mi }
