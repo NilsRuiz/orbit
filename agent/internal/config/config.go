@@ -33,6 +33,8 @@ type Config struct {
 	PayloadName      string
 	// NodeLabels are sent in heartbeats; the operator mirrors them on the EdgeNode.
 	NodeLabels map[string]string
+	// HTTPAddr serves /healthz, /readyz and /metrics (internal/obs).
+	HTTPAddr string
 }
 
 // FromEnv loads Config from the environment, applying defaults; ORBIT_NODE_ID is required.
@@ -47,6 +49,7 @@ func FromEnv() (Config, error) {
 		StateDir:        getenv("ORBIT_STATE_DIR", "/var/lib/orbit"),
 		InitialVersion:  getenv("ORBIT_INITIAL_VERSION", "1.0.0"),
 		LogLevel:        getenv("ORBIT_LOG_LEVEL", "info"),
+		HTTPAddr:        getenv("ORBIT_HTTP_ADDR", ":8080"),
 
 		Payload:          getenv("ORBIT_PAYLOAD", PayloadSim),
 		PayloadNamespace: getenv("ORBIT_PAYLOAD_NAMESPACE", "payload"),
