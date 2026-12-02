@@ -45,10 +45,12 @@ spec:
         its wave's start and its return in range.
       sli:
         events:
-          # Deliveries slower than 30 s: all of them minus the le="30" bucket.
+          # Deliveries slower than 30 s: all of them minus the 30 s bucket. Prometheus 3
+          # stores le as a float string ("30.0"), Prometheus 2 as written ("30"): match
+          # both, or the SLO reads nothing and its alerts never fire.
           errorQuery: >-
             sum(rate(orbit_desired_delivery_seconds_count[{{.window}}]))
-            - sum(rate(orbit_desired_delivery_seconds_bucket{le="30"}[{{.window}}]))
+            - sum(rate(orbit_desired_delivery_seconds_bucket{le=~"30(\\.0)?"}[{{.window}}]))
           totalQuery: sum(rate(orbit_desired_delivery_seconds_count[{{.window}}]))
       alerting:
         name: OrbitDesiredDeliveryBudgetBurn
