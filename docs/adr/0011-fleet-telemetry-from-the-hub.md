@@ -1,6 +1,6 @@
 # ADR-0011: Fleet telemetry derived on the hub by the operator
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-12-01
 
 ## Context
