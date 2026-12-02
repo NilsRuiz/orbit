@@ -1,0 +1,162 @@
+# promtool unit tests of Orbit's alerts: `make verify-slo` runs them on the rule groups
+# extracted from ../rules (generated) and ../alerts (hand-written).
+rule_files:
+  - rules-orbit.yaml
+  - alerts-orbit.yaml
+evaluation_interval: 1m
+
+tests:
+  # Silent for more than 3 contact intervals (5 min each), then 5 min more.
+  - name: EdgeNodeSilent fires after 3 contact intervals of silence, not before
+    interval: 1m
+    input_series:
+      # sat-1 was last seen at t=0 and never again; sat-2 is seen every minute.
+      - series: orbit_edgenode_last_seen_timestamp_seconds{node="sat-1"}
+        values: "0x30"
+      - series: orbit_edgenode_last_seen_timestamp_seconds{node="sat-2"}
+        values: "0+60x30"
+      - series: orbit_edgenode_contact_interval_seconds{node="sat-1"}
+        values: "300x30"
+      - series: orbit_edgenode_contact_interval_seconds{node="sat-2"}
+        values: "300x30"
+    alert_rule_test:
+      # 12 min: silent, but an orbit's gap (Unreachable already, at 10 min).
+      - eval_time: 12m
+        alertname: EdgeNodeSilent
+        exp_alerts: []
+      # Above 15 min since 16 min, firing once "for: 5m" has passed.
+      - eval_time: 19m
+        alertname: EdgeNodeSilent
+        exp_alerts: []
+      - eval_time: 22m
+        alertname: EdgeNodeSilent
+        exp_alerts:
+          - exp_labels: { severity: ticket, node: sat-1 }
+            exp_annotations:
+              summary: sat-1 has been silent for more than 3 contact intervals.
+              description: >-
+                Last seen 22m 0s ago. Longer than an orbit's gap: the node, its link or
+                its agent may be down.
+              runbook_url: https://github.com/NilsRuiz/orbit/blob/main/docs/runbooks/EdgeNodeSilent.md
+
+  - name: RolloutHalted fires for a halted rollout only
+    interval: 1m
+    input_series:
+      - series: orbit_rollout_info{rollout="payload", target="6.6.6", phase="Halted"}
+        values: "1x5"
+      - series: orbit_rollout_info{rollout="other", target="1.2.0", phase="Succeeded"}
+        values: "1x5"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: RolloutHalted
+        exp_alerts:
+          - exp_labels: { severity: ticket, rollout: payload, target: "6.6.6", phase: Halted }
+            exp_annotations:
+              summary: Rollout payload to 6.6.6 halted at its health gate.
+              runbook_url: https://github.com/NilsRuiz/orbit/blob/main/docs/runbooks/RolloutHalted.md
+
+  - name: HubNatsJetStreamDegraded fires when NATS is not scraped
+    interval: 1m
+    input_series:
+      - series: up{job="nats/nats"}
+        values: "1 1 0x10"
+      - series: nats_server_jetstream_disabled{job="nats/nats"}
+        values: "0x12"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: HubNatsJetStreamDegraded
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: HubNatsJetStreamDegraded
+        exp_alerts:
+          # absent() of a filtered expression carries no label.
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: The hub's NATS is not scraped, or its JetStream is disabled.
+              runbook_url: https://github.com/NilsRuiz/orbit/blob/main/docs/runbooks/HubNatsJetStreamDegraded.md
+
+  - name: HubNatsJetStreamDegraded fires when JetStream is disabled
+    interval: 1m
+    input_series:
+      - series: up{job="nats/nats"}
+        values: "1x12"
+      - series: nats_server_jetstream_disabled{job="nats/nats"}
+        values: "1x12"
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: HubNatsJetStreamDegraded
+        exp_alerts:
+          - exp_labels: { severity: page, job: nats/nats }
+            exp_annotations:
+              summary: The hub's NATS is not scraped, or its JetStream is disabled.
+              runbook_url: https://github.com/NilsRuiz/orbit/blob/main/docs/runbooks/HubNatsJetStreamDegraded.md
+
+  - name: OrbitFleetMetricsMissing fires when the operator is not scraped
+    interval: 1m
+    input_series:
+      - series: up{job="operator-controller-manager-metrics-service"}
+        values: "1 1 0x10"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: OrbitFleetMetricsMissing
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: OrbitFleetMetricsMissing
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: The operator's metrics are not scraped; SLOs and fleet alerts are blind.
+              runbook_url: https://github.com/NilsRuiz/orbit/blob/main/docs/runbooks/OrbitFleetMetricsMissing.md
+
+  # The generated SLO rules end to end: 1 update in 11 stuck burns a 99.9 % budget about
+  # 90 times too fast, over both the 5 min and 1 h windows: page (and ticket).
+  - name: Stuck updates burn the never-brick budget
+    interval: 1m
+    input_series:
+      - series: orbit_node_updates_total{result="succeeded"}
+        values: "0+10x20"
+      - series: orbit_node_updates_total{result="rolled_back"}
+        values: "0x20"
+      - series: orbit_node_updates_total{result="stuck"}
+        values: "0+1x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OrbitUpdatesBrickBudgetBurn
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              sloth_severity: page
+              sloth_id: orbit-updates-never-brick
+              sloth_service: orbit
+              sloth_slo: updates-never-brick
+              owner: orbit
+            exp_annotations:
+              summary: Updates are leaving nodes stuck faster than the error budget allows.
+              title: (page) orbit updates-never-brick SLO error budget burn rate is too fast.
+              runbook_url: https://github.com/NilsRuiz/orbit/blob/main/docs/runbooks/ErrorBudgetBurnFast.md
+          - exp_labels:
+              severity: ticket
+              sloth_severity: ticket
+              sloth_id: orbit-updates-never-brick
+              sloth_service: orbit
+              sloth_slo: updates-never-brick
+              owner: orbit
+            exp_annotations:
+              summary: Updates are leaving nodes stuck faster than the error budget allows.
+              title: (ticket) orbit updates-never-brick SLO error budget burn rate is too fast.
+              runbook_url: https://github.com/NilsRuiz/orbit/blob/main/docs/runbooks/ErrorBudgetBurnFast.md
+
+  # Rolled back is the safety net working: never a bad event.
+  - name: Rollbacks do not burn the never-brick budget
+    interval: 1m
+    input_series:
+      - series: orbit_node_updates_total{result="succeeded"}
+        values: "0+10x20"
+      - series: orbit_node_updates_total{result="rolled_back"}
+        values: "0+5x20"
+      - series: orbit_node_updates_total{result="stuck"}
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OrbitUpdatesBrickBudgetBurn
+        exp_alerts: []

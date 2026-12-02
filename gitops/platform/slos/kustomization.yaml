@@ -1,6 +1,7 @@
-# Orbit's SLOs (ADR-0012): the rules Sloth generates from specs/, applied by Flux. The
-# specs are not applied: they only feed `make slo-generate`.
+# Orbit's SLOs (ADR-0012): the rules Sloth generates from specs/, and the hand-written
+# symptom alerts. Applied by Flux; specs/ and tests/ are not: they feed make targets.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - rules/orbit.yaml
+  - alerts/orbit.yaml
