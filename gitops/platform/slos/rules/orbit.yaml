@@ -93,9 +93,9 @@ spec:
         sloth_window: 3d
       record: slo:sli_error:ratio_rate3d
     - expr: |
-        sum_over_time(slo:sli_error:ratio_rate5m{sloth_id="orbit-updates-never-brick", sloth_service="orbit", sloth_slo="updates-never-brick"}[30d])
-        / ignoring (sloth_window)
-        count_over_time(slo:sli_error:ratio_rate5m{sloth_id="orbit-updates-never-brick", sloth_service="orbit", sloth_slo="updates-never-brick"}[30d])
+        (sum(rate(orbit_node_updates_total{result="stuck"}[30d])))
+        /
+        (sum(rate(orbit_node_updates_total[30d])))
       labels:
         owner: orbit
         sloth_id: orbit-updates-never-brick
@@ -289,9 +289,9 @@ spec:
         sloth_window: 3d
       record: slo:sli_error:ratio_rate3d
     - expr: |
-        sum_over_time(slo:sli_error:ratio_rate5m{sloth_id="orbit-desired-delivery", sloth_service="orbit", sloth_slo="desired-delivery"}[30d])
-        / ignoring (sloth_window)
-        count_over_time(slo:sli_error:ratio_rate5m{sloth_id="orbit-desired-delivery", sloth_service="orbit", sloth_slo="desired-delivery"}[30d])
+        (sum(rate(orbit_desired_delivery_seconds_count[30d])) - sum(rate(orbit_desired_delivery_seconds_bucket{le=~"30(\\.0)?"}[30d])))
+        /
+        (sum(rate(orbit_desired_delivery_seconds_count[30d])))
       labels:
         owner: orbit
         sloth_id: orbit-desired-delivery
@@ -485,9 +485,9 @@ spec:
         sloth_window: 3d
       record: slo:sli_error:ratio_rate3d
     - expr: |
-        sum_over_time(slo:sli_error:ratio_rate5m{sloth_id="orbit-status-ingestion", sloth_service="orbit", sloth_slo="status-ingestion"}[30d])
-        / ignoring (sloth_window)
-        count_over_time(slo:sli_error:ratio_rate5m{sloth_id="orbit-status-ingestion", sloth_service="orbit", sloth_slo="status-ingestion"}[30d])
+        (sum(rate(orbit_status_messages_total{result=~"invalid|retry"}[30d])))
+        /
+        (sum(rate(orbit_status_messages_total[30d])))
       labels:
         owner: orbit
         sloth_id: orbit-status-ingestion

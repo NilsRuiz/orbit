@@ -203,3 +203,25 @@ tests:
               summary: Reachable nodes take more than 30 s to get their desired state.
               title: (ticket) orbit desired-delivery SLO error budget burn rate is too fast.
               runbook_url: https://github.com/NilsRuiz/orbit/blob/main/docs/runbooks/ErrorBudgetBurnFast.md
+
+  # A small fleet: a few updates, then none for hours. Every 5 min window without an
+  # update has a 0/0 (NaN) ratio; the 30-day ratio must still be a number, computed from
+  # events over 30 days, not an average of 5 min ratios that a single NaN poisons.
+  - name: Sparse updates keep a readable 30-day budget
+    interval: 1m
+    input_series:
+      - series: orbit_node_updates_total{result="succeeded"}
+        values: "0 2 4 4x180"
+      - series: orbit_node_updates_total{result="rolled_back"}
+        values: "0 0 1 1x180"
+      - series: orbit_node_updates_total{result="stuck"}
+        values: "0x183"
+    promql_expr_test:
+      - expr: slo:period_error_budget_remaining:ratio{sloth_slo="updates-never-brick"}
+        eval_time: 2h
+        exp_samples:
+          - labels: >-
+              slo:period_error_budget_remaining:ratio{owner="orbit",
+              sloth_id="orbit-updates-never-brick", sloth_service="orbit",
+              sloth_slo="updates-never-brick", sloth_window="30d"}
+            value: 1
