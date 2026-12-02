@@ -17,6 +17,16 @@ spec:
   service: orbit
   labels:
     owner: orbit
+  # Long windows (up to 30 days) from events, not from averaged 5 min ratios: on a small
+  # fleet most 5 min windows have no event, their 0/0 ratio is NaN, and one NaN made the
+  # 30-day ratio, the budget left and the burn rate NaN for 30 days. Also exact: averaging
+  # ratios weighs a window of one event like a window of a hundred. Costlier queries,
+  # negligible at this scale.
+  sloPlugins:
+    chain:
+      - id: sloth.dev/core/sli_rules/v1
+        config:
+          disableOptimized: true
   slos:
     - name: updates-never-brick
       objective: 99.9
