@@ -7,8 +7,16 @@ One file per alert, named after the alert. Each runbook answers:
 3. **How do I mitigate it?** (step by step, safest first)
 4. **How do I escalate?**
 
-Planned: `EdgeNodeSilent.md`, `RolloutHalted.md`, `HubNatsJetStreamDegraded.md`,
-`ErrorBudgetBurnFast.md`.
+| Alert | Severity | Runbook |
+|---|---|---|
+| SLO burn rates (`Orbit*BudgetBurn`) | page / ticket | [ErrorBudgetBurnFast](ErrorBudgetBurnFast.md) |
+| `OrbitFleetMetricsMissing` | page | [OrbitFleetMetricsMissing](OrbitFleetMetricsMissing.md) |
+| `HubNatsJetStreamDegraded` | page | [HubNatsJetStreamDegraded](HubNatsJetStreamDegraded.md) |
+| `EdgeNodeSilent` | ticket | [EdgeNodeSilent](EdgeNodeSilent.md) |
+| `RolloutHalted` | ticket | [RolloutHalted](RolloutHalted.md) |
+
+The rules: `gitops/platform/slos` (gitops/README.md, "SLOs"). Each alert carries its
+runbook's link (`runbook_url`).
 
 ## Procedures
 
