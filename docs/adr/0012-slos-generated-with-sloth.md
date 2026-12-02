@@ -1,6 +1,6 @@
 # ADR-0012: SLOs and burn-rate alerts generated with the Sloth CLI
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-12-02
 
 ## Context
