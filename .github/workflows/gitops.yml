@@ -30,3 +30,11 @@ jobs:
               -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
             echo "::endgroup::"
           done
+
+  slos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Regenerates the rules with the pinned Sloth and fails if they differ from the
+      # committed ones; then promtool checks them (ADR-0012).
+      - run: make verify-slo
