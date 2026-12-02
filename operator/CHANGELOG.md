@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0](https://github.com/NilsRuiz/orbit/compare/operator-v0.2.0...operator-v0.3.0) (2026-12-02)
+
+
+### Features
+
+* **operator:** export the fleet's metrics, derived from what agents report ([#134](https://github.com/NilsRuiz/orbit/issues/134)) ([6501648](https://github.com/NilsRuiz/orbit/commit/65016482ad5fc6734e5d2f65dbdf96fb50a941ac))
+
+
+### Bug Fixes
+
+* **operator:** keep a newer status over an older heartbeat ([#133](https://github.com/NilsRuiz/orbit/issues/133)) ([616f23a](https://github.com/NilsRuiz/orbit/commit/616f23a8ba96062d9e610099b7fae7c8cf288e62))
+
 ## [0.2.0](https://github.com/NilsRuiz/orbit/compare/operator-v0.1.0...operator-v0.2.0) (2026-11-27)
 
 
