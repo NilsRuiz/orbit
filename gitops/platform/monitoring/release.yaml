@@ -1,3 +1,6 @@
+# The hub's monitoring (Phase 4): Prometheus, Alertmanager, Grafana, from
+# kube-prometheus-stack. It scrapes the operator, whose metrics describe the fleet
+# (ADR-0011), and the hub's NATS; never the satellites.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -19,10 +22,12 @@ metadata:
   namespace: monitoring
 spec:
   interval: 30m
+  timeout: 10m
   chart:
     spec:
       chart: kube-prometheus-stack
-      version: "*" # pin once tested
+      # Pinned; tested on the k3d fleet. Upgrades are PRs (Dependabot does not see it).
+      version: "93.4.1"
       sourceRef:
         kind: HelmRepository
         name: prometheus-community
@@ -31,16 +36,64 @@ spec:
   upgrade:
     crds: CreateReplace
   values:
-    # Sized for a 1–2 node spot pool.
-    alertmanager:
-      enabled: true
-    grafana:
-      enabled: true
-      # Access with: kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3000:80
+    # One small hub node (ADR-0005): what the fleet's SLOs and alerts do not need is off.
+    # node-exporter: container metrics (cAdvisor, through the kubelet) are enough here.
+    nodeExporter:
+      enabled: false
+    # Not reachable on GKE's managed control plane nor in k3s' single binary.
+    kubeEtcd:
+      enabled: false
+    kubeScheduler:
+      enabled: false
+    kubeControllerManager:
+      enabled: false
+    kubeProxy:
+      enabled: false
+    defaultRules:
+      rules:
+        node: false
+        nodeExporterAlerting: false
+        nodeExporterRecording: false
+
     prometheus:
       prometheusSpec:
-        retention: 3d
+        # The hub lives for a session (torn down after it, infra/terraform/README.md):
+        # no disk, two days of data. A 30-day SLO window needs a long-lived hub, a PVC
+        # and retention: 30d (gitops/README.md, "Monitoring").
+        retention: 2d
+        # Measured on the k3d fleet: ~520Mi working set with the fleet scraped.
         resources:
           requests: { cpu: 100m, memory: 512Mi }
+          limits: { memory: 1Gi }
+        # Select ServiceMonitors, PodMonitors and rules from every namespace, not only
+        # those labelled for this release.
         serviceMonitorSelectorNilUsesHelmValues: false
+        podMonitorSelectorNilUsesHelmValues: false
         ruleSelectorNilUsesHelmValues: false
+    alertmanager:
+      alertmanagerSpec:
+        resources:
+          requests: { cpu: 10m, memory: 32Mi }
+          limits: { memory: 64Mi }
+    prometheusOperator:
+      resources:
+        requests: { cpu: 10m, memory: 48Mi }
+        limits: { memory: 128Mi }
+    kube-state-metrics:
+      resources:
+        requests: { cpu: 10m, memory: 48Mi }
+        limits: { memory: 128Mi }
+    grafana:
+      enabled: true
+      # Reached by port-forward only (gitops/README.md); the admin password is generated
+      # into the kube-prometheus-stack-grafana Secret.
+      # Measured on the k3d fleet: OOM-killed at 256Mi while starting (its storage
+      # migrations), ~320Mi once running.
+      resources:
+        requests: { cpu: 50m, memory: 256Mi }
+        limits: { memory: 512Mi }
+      # The dashboard and datasource sidecars: ~80Mi each, measured.
+      sidecar:
+        resources:
+          requests: { cpu: 5m, memory: 64Mi }
+          limits: { memory: 160Mi }
