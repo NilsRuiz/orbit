@@ -290,8 +290,10 @@ link() { # link <cut|restore> <node>
     cut_rules cut "$node"
     log "$node: link cut (traffic to $(hub_leaf_ip):7422 silently dropped)"
   else
+    local box
+    box=$(sat_box "$node")
     cut_rules uncut "$node"
-    linkchaos_clear "$(sat_box "$node")" "$(hub_leaf_ip)"
+    linkchaos_clear "$box" "$(hub_leaf_ip)"
     log "$node: link restored (no cut, no shaping)"
   fi
 }
@@ -300,13 +302,16 @@ link() { # link <cut|restore> <node>
 # pulls and Flux keep a clean network. Each call replaces the previous shaping; a cut
 # (link-cut, link-flap) is independent of it and combines with it.
 link_degrade() { # link_degrade <node> [delay] [jitter] [loss]
-  local delay=${2:-800ms} jitter=${3:-200ms} loss=${4:-20%}
-  linkchaos_shape "$(sat_box "$1")" "$(hub_leaf_ip)" 7422 delay "$delay" "$jitter" loss "$loss"
+  local delay=${2:-800ms} jitter=${3:-200ms} loss=${4:-20%} box
+  box=$(sat_box "$1") # an assignment, so that set -e stops on an unknown node
+  linkchaos_shape "$box" "$(hub_leaf_ip)" 7422 delay "$delay" "$jitter" loss "$loss"
   log "$1: link degraded ($delay ± $jitter and $loss loss, each direction)"
 }
 
 link_throttle() { # link_throttle <node> <rate>
-  linkchaos_shape "$(sat_box "$1")" "$(hub_leaf_ip)" 7422 rate "$2"
+  local box
+  box=$(sat_box "$1")
+  linkchaos_shape "$box" "$(hub_leaf_ip)" 7422 rate "$2"
   log "$1: link throttled ($2, each direction)"
 }
 
