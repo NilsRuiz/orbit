@@ -24,6 +24,7 @@ import (
 	fleetv1alpha1 "github.com/NilsRuiz/orbit/operator/api/v1alpha1"
 	"github.com/NilsRuiz/orbit/operator/internal/desired"
 	"github.com/NilsRuiz/orbit/operator/internal/fleet"
+	"github.com/NilsRuiz/orbit/operator/internal/metrics"
 	"github.com/NilsRuiz/orbit/operator/internal/rollout"
 )
 
@@ -53,6 +54,9 @@ type RolloutReconciler struct {
 	Store func(context.Context) (DesiredStore, error)
 	// Now is the hub clock; time.Now by default.
 	Now func() time.Time
+	// Metrics counts node outcomes and desired-state delivery (ADR-0011); nil records
+	// nothing.
+	Metrics *metrics.Metrics
 }
 
 // +kubebuilder:rbac:groups=fleet.orbit.io,resources=rollouts,verbs=get;list;watch
@@ -62,6 +66,9 @@ type RolloutReconciler struct {
 func (r *RolloutReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	ro := &fleetv1alpha1.Rollout{}
 	if err := r.APIReader.Get(ctx, req.NamespacedName, ro); err != nil {
+		if apierrors.IsNotFound(err) {
+			r.Metrics.Forget(req.Name)
+		}
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	run := &rolloutRun{r: r, ro: ro, st: ro.Status.DeepCopy(), now: r.now()}
@@ -101,6 +108,8 @@ type rolloutRun struct {
 	ro  *fleetv1alpha1.Rollout
 	st  *fleetv1alpha1.RolloutStatus
 	now time.Time
+	// fresh: this reconcile started the run (metrics: nothing of it was counted before).
+	fresh bool
 }
 
 func (x *rolloutRun) reconcile(ctx context.Context) (ctrl.Result, error) {
@@ -117,6 +126,7 @@ func (x *rolloutRun) reconcile(ctx context.Context) (ctrl.Result, error) {
 			Phase:              fleetv1alpha1.RolloutPending,
 			Conditions:         x.st.Conditions,
 		}
+		x.fresh = true
 	}
 	if x.st.Phase == fleetv1alpha1.RolloutSucceeded || x.st.Phase == fleetv1alpha1.RolloutHalted {
 		return ctrl.Result{}, nil // final until targetVersion or fleetRef change
@@ -258,6 +268,8 @@ func startedNodes(plan [][]string, cur int) []string {
 func (x *rolloutRun) evaluate(started []string, nodes map[string]*fleetv1alpha1.EdgeNode) (rollout.Gate, time.Time) {
 	results := make([]rollout.Result, 0, len(started))
 	var next time.Time
+	x.r.Metrics.BeginRun(x.ro.Name, x.st.RolloutID, x.fresh)
+	defer x.r.Metrics.EndRun(x.ro.Name)
 	for _, n := range started {
 		st := nodes[n].Status
 		res := rollout.Classify(st, x.ro.Spec.TargetVersion, x.st.RolloutID)
@@ -277,11 +289,39 @@ func (x *rolloutRun) evaluate(started []string, nodes map[string]*fleetv1alpha1.
 				next = deadline
 			}
 		}
+		x.record(n, st, res)
 		results = append(results, res)
 	}
 	gate := rollout.EvaluateGate(results, x.ro.Spec.HealthGate.MaxFailurePercent)
 	x.st.Updated, x.st.Failed, x.st.Pending = gate.Succeeded, gate.Failed, gate.Pending
 	return gate, next
+}
+
+// record feeds the metrics with node's state in this run: its acknowledgement (delivery
+// latency) and its outcome. Only nodes that acknowledged the run count: a node already on
+// the target never adopts the run, it was not updated.
+func (x *rolloutRun) record(node string, st fleetv1alpha1.EdgeNodeStatus, res rollout.Result) {
+	if st.RolloutID != x.st.RolloutID {
+		return
+	}
+	if st.RolloutIDSince != nil {
+		// Written for this node from the later of its wave's start and its return in range.
+		// A node acknowledging after a later wave started gets that wave's start: the
+		// latency is underestimated then, only when it came back in range before it.
+		from := x.st.WaveStartTime.Time
+		if st.ReachableSince != nil && st.ReachableSince.After(from) {
+			from = st.ReachableSince.Time
+		}
+		x.r.Metrics.NodeAcknowledged(x.ro.Name, x.st.RolloutID, node, st.RolloutIDSince.Sub(from))
+	}
+	switch res {
+	case rollout.Succeeded:
+		x.r.Metrics.NodeOutcome(x.ro.Name, x.st.RolloutID, node, metrics.UpdateSucceeded)
+	case rollout.Failed:
+		x.r.Metrics.NodeOutcome(x.ro.Name, x.st.RolloutID, node, metrics.UpdateRolledBack)
+	case rollout.Stuck:
+		x.r.Metrics.NodeOutcome(x.ro.Name, x.st.RolloutID, node, metrics.UpdateStuck)
+	}
 }
 
 // ensure writes the target to every started node (idempotent: unchanged values are not

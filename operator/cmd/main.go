@@ -20,6 +20,7 @@ import (
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
+	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/filters"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
@@ -28,6 +29,7 @@ import (
 	"github.com/NilsRuiz/orbit/operator/internal/controller"
 	"github.com/NilsRuiz/orbit/operator/internal/desired"
 	"github.com/NilsRuiz/orbit/operator/internal/ingest"
+	"github.com/NilsRuiz/orbit/operator/internal/metrics"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -177,12 +179,19 @@ func main() {
 		os.Exit(1)
 	}
 	defer nc.Close()
+	// Fleet metrics (ADR-0011), served with controller-runtime's on the metrics endpoint.
+	// Counters move in the leader only; the gauges read the cache in every replica.
+	fleetMetrics := metrics.New()
+	ctrlmetrics.Registry.MustRegister(append(fleetMetrics.Collectors(),
+		&metrics.FleetCollector{Reader: mgr.GetClient()})...)
+
 	// Leader-only (NeedLeaderElection): one replica applies agent messages.
 	if err := mgr.Add(&ingest.Ingester{
 		NC:       nc,
 		Client:   mgr.GetClient(),
 		Recorder: mgr.GetEventRecorder("orbit-operator"),
 		Log:      slogger.With("component", "ingest"),
+		Metrics:  fleetMetrics,
 	}); err != nil {
 		setupLog.Error(err, "Failed to add the ingester")
 		os.Exit(1)
@@ -209,6 +218,7 @@ func main() {
 		Client:    mgr.GetClient(),
 		APIReader: mgr.GetAPIReader(),
 		Recorder:  mgr.GetEventRecorder("orbit-operator"),
+		Metrics:   fleetMetrics,
 		Store: func(ctx context.Context) (controller.DesiredStore, error) {
 			s, err := store.Store(ctx)
 			if err != nil {

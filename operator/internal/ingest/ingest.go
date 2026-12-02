@@ -23,6 +23,7 @@ import (
 
 	fleetv1alpha1 "github.com/NilsRuiz/orbit/operator/api/v1alpha1"
 	"github.com/NilsRuiz/orbit/operator/internal/edgenode"
+	"github.com/NilsRuiz/orbit/operator/internal/metrics"
 )
 
 // NATS names shared with the agent (agent/README.md, "Messages") and
@@ -73,6 +74,9 @@ type Ingester struct {
 	// SetupRetry is the delay between attempts to create the status consumer (5 s by
 	// default), e.g. while the stream does not exist yet.
 	SetupRetry time.Duration
+	// Metrics counts status messages by result (orbit_status_messages_total); nil
+	// records nothing.
+	Metrics *metrics.Metrics
 }
 
 // NeedLeaderElection keeps the ingester in the leader replica only.
@@ -347,6 +351,7 @@ func (in *Ingester) onStatus(ctx context.Context, m jetstream.Msg) {
 	meta, err := m.Metadata()
 	if err != nil {
 		in.Log.Warn("dropping status event: no JetStream metadata", "subject", m.Subject(), "err", err)
+		in.Metrics.StatusMessage(metrics.StatusInvalid)
 		_ = m.Term()
 		return
 	}
@@ -354,21 +359,25 @@ func (in *Ingester) onStatus(ctx context.Context, m jetstream.Msg) {
 	var st Status
 	if err := json.Unmarshal(m.Data(), &st); err != nil {
 		log.Warn("dropping status event: invalid JSON", "err", err)
+		in.Metrics.StatusMessage(metrics.StatusInvalid)
 		_ = m.Term()
 		return
 	}
 	id, err := checkNode(m.Subject(), st.NodeID)
 	if err != nil {
 		log.Warn("dropping status event", "err", err)
+		in.Metrics.StatusMessage(metrics.StatusInvalid)
 		_ = m.Term()
 		return
 	}
 	// The stream timestamp is the hub's clock when the event was stored.
 	if err := in.applyStatus(ctx, id, st, int64(meta.Sequence.Stream), meta.Timestamp); err != nil {
 		log.Warn("apply status event, will retry", "node", id, "err", err, "retry", nakDelay)
+		in.Metrics.StatusMessage(metrics.StatusRetry)
 		_ = m.NakWithDelay(nakDelay)
 		return
 	}
+	in.Metrics.StatusMessage(metrics.StatusOK)
 	if err := m.Ack(); err != nil {
 		log.Warn("ack status event", "err", err)
 	}

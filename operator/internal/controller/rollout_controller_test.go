@@ -14,6 +14,9 @@ import (
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+	dto "github.com/prometheus/client_model/go"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -26,6 +29,7 @@ import (
 
 	fleetv1alpha1 "github.com/NilsRuiz/orbit/operator/api/v1alpha1"
 	"github.com/NilsRuiz/orbit/operator/internal/desired"
+	"github.com/NilsRuiz/orbit/operator/internal/metrics"
 	"github.com/NilsRuiz/orbit/operator/internal/rollout"
 )
 
@@ -174,6 +178,12 @@ func (s *simAgents) resume(node string) {
 // startRolloutManager runs a manager with the Rollout controller against kv.
 func startRolloutManager(t *testing.T, kv jetstream.KeyValue) *events.FakeRecorder {
 	t.Helper()
+	return startRolloutManagerWith(t, kv, nil)
+}
+
+// startRolloutManagerWith is startRolloutManager recording into m (nil: no metrics).
+func startRolloutManagerWith(t *testing.T, kv jetstream.KeyValue, m *metrics.Metrics) *events.FakeRecorder {
+	t.Helper()
 	scheme := runtime.NewScheme()
 	if err := fleetv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
@@ -197,6 +207,7 @@ func startRolloutManager(t *testing.T, kv jetstream.KeyValue) *events.FakeRecord
 		APIReader: mgr.GetAPIReader(),
 		Recorder:  rec,
 		Store:     func(context.Context) (DesiredStore, error) { return st, nil },
+		Metrics:   m,
 	}
 	if err := r.SetupWithManager(mgr); err != nil {
 		t.Fatal(err)
@@ -566,4 +577,125 @@ func TestRolloutShortCutAfterTheTimeout(t *testing.T) {
 	}
 	// It does hang: stuck once its own timeout has passed.
 	waitRollout(t, "shortcut", "Halted", phaseIs(fleetv1alpha1.RolloutHalted))
+}
+
+func nodeUpdates(m *metrics.Metrics, outcome string) float64 {
+	return testutil.ToFloat64(m.NodeUpdates.WithLabelValues(outcome))
+}
+
+func deliveries(t *testing.T, m *metrics.Metrics) uint64 {
+	t.Helper()
+	var d dto.Metric
+	if err := m.DesiredDelivery.(prometheus.Metric).Write(&d); err != nil {
+		t.Fatal(err)
+	}
+	return d.GetHistogram().GetSampleCount()
+}
+
+// The "never brick" and delivery SLIs (ADR-0011) count each node's update once.
+func TestRolloutMetricsCountEachNodeOnce(t *testing.T) {
+	kv := startKV(t)
+	m := metrics.New()
+	startRolloutManagerWith(t, kv, m)
+	startSimAgents(t, kv)
+	fleet, _ := fleetWithNodes(t, 4)
+	createRollout(t, "metrics-good", fleet, "1.1.0", []int32{50, 100}, false)
+	waitRollout(t, "metrics-good", "Succeeded", phaseIs(fleetv1alpha1.RolloutSucceeded))
+
+	if got := nodeUpdates(m, metrics.UpdateSucceeded); got != 4 {
+		t.Errorf("succeeded = %v, want 4", got)
+	}
+	if got := nodeUpdates(m, metrics.UpdateRolledBack) + nodeUpdates(m, metrics.UpdateStuck); got != 0 {
+		t.Errorf("rolled_back + stuck = %v, want 0", got)
+	}
+	if got := deliveries(t, m); got != 4 {
+		t.Errorf("delivery samples = %d, want 4", got)
+	}
+}
+
+func TestRolloutMetricsCountARollback(t *testing.T) {
+	kv := startKV(t)
+	m := metrics.New()
+	startRolloutManagerWith(t, kv, m)
+	startSimAgents(t, kv)
+	fleet, _ := fleetWithNodes(t, 4)
+	createRollout(t, "metrics-bad", fleet, badVersion, []int32{25, 100}, false)
+	waitRollout(t, "metrics-bad", "Halted", phaseIs(fleetv1alpha1.RolloutHalted))
+
+	// The canary rolled back by itself: healthy for the "never brick" SLO.
+	if got := nodeUpdates(m, metrics.UpdateRolledBack); got != 1 {
+		t.Errorf("rolled_back = %v, want 1", got)
+	}
+	if got := nodeUpdates(m, metrics.UpdateSucceeded) + nodeUpdates(m, metrics.UpdateStuck); got != 0 {
+		t.Errorf("succeeded + stuck = %v, want 0", got)
+	}
+}
+
+func TestRolloutMetricsCountAStuckNode(t *testing.T) {
+	kv := startKV(t)
+	m := metrics.New()
+	startRolloutManagerWith(t, kv, m)
+	startSimAgents(t, kv)
+	fleet, _ := fleetWithNodes(t, 2)
+	createRollout(t, "metrics-stuck", fleet, hangVersion, []int32{50, 100}, false)
+	waitRollout(t, "metrics-stuck", "Halted", phaseIs(fleetv1alpha1.RolloutHalted))
+
+	// Acknowledged, never converged, never rolled back: the "never brick" SLO's bad event.
+	if got := nodeUpdates(m, metrics.UpdateStuck); got != 1 {
+		t.Errorf("stuck = %v, want 1", got)
+	}
+}
+
+// record counts only nodes that adopted the run: a node already on the target never adopts
+// it (the agent ignores a desired state equal to its version), it was not updated. Tested
+// directly: the simulated agents of the envtest tests adopt every run.
+func TestRecordCountsOnlyNodesThatAdoptedTheRun(t *testing.T) {
+	m := metrics.New()
+	start := time.Now()
+	x := &rolloutRun{
+		r:     &RolloutReconciler{Metrics: m},
+		ro:    &fleetv1alpha1.Rollout{ObjectMeta: metav1.ObjectMeta{Name: "r"}},
+		st:    &fleetv1alpha1.RolloutStatus{RolloutID: "r-g2", WaveStartTime: &metav1.Time{Time: start}},
+		fresh: true,
+	}
+	m.BeginRun("r", "r-g2", true)
+	acked := &metav1.Time{Time: start.Add(3 * time.Second)}
+	// Already on the target, still on an earlier run's id.
+	x.record("old", fleetv1alpha1.EdgeNodeStatus{RolloutID: "r-g1", RolloutIDSince: acked}, rollout.Succeeded)
+	x.record("new", fleetv1alpha1.EdgeNodeStatus{RolloutID: "r-g2", RolloutIDSince: acked}, rollout.Succeeded)
+	m.EndRun("r")
+
+	if got := nodeUpdates(m, metrics.UpdateSucceeded); got != 1 {
+		t.Errorf("succeeded = %v, want 1 (the node that adopted the run)", got)
+	}
+	if got := deliveries(t, m); got != 1 {
+		t.Errorf("delivery samples = %d, want 1", got)
+	}
+}
+
+// Delivery counts from the later of the wave's start and the node's return in range: a
+// node out of range when its wave started is not late for that.
+func TestRecordMeasuresDeliveryFromTheReturnInRange(t *testing.T) {
+	m := metrics.New()
+	start := time.Now()
+	x := &rolloutRun{
+		r:  &RolloutReconciler{Metrics: m},
+		ro: &fleetv1alpha1.Rollout{ObjectMeta: metav1.ObjectMeta{Name: "r"}},
+		st: &fleetv1alpha1.RolloutStatus{RolloutID: "r-g1", WaveStartTime: &metav1.Time{Time: start}},
+	}
+	m.BeginRun("r", "r-g1", true)
+	x.record("sat-1", fleetv1alpha1.EdgeNodeStatus{
+		RolloutID:      "r-g1",
+		ReachableSince: &metav1.Time{Time: start.Add(10 * time.Minute)},
+		RolloutIDSince: &metav1.Time{Time: start.Add(10*time.Minute + 4*time.Second)},
+	}, rollout.InProgress)
+	m.EndRun("r")
+
+	var d dto.Metric
+	if err := m.DesiredDelivery.(prometheus.Metric).Write(&d); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.GetHistogram().GetSampleSum(); got != 4 {
+		t.Errorf("delivery = %vs, want 4s (from the return in range, not the wave start)", got)
+	}
 }

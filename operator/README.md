@@ -165,6 +165,35 @@ The rules are pure functions in `internal/rollout`:
   - if every node is pending, it waits, even past the timeout: no blind promotion, and
     out of range is not a failure.
 
+## Metrics
+
+The fleet's metrics are derived on the hub from what agents report: the hub's Prometheus
+scrapes the operator, never the satellites
+([ADR-0011](../docs/adr/0011-fleet-telemetry-from-the-hub.md)). They are served with
+controller-runtime's on the metrics endpoint (`-metrics-bind-address`, HTTPS with
+authentication by default).
+
+**Counters and histogram**, the SLIs. Counters move in the leader replica only.
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `orbit_status_messages_total` | `result`: `ok`, `invalid`, `retry` | Status messages handled. `invalid`: rejected for good (no metadata, bad JSON, payload naming another node). `retry`: not applied now, redelivered (e.g. API server unavailable) |
+| `orbit_node_updates_total` | `result`: `succeeded`, `rolled_back`, `stuck` | How a node's update ended, once per node and rollout run. Only nodes that adopted the run count: a node already on the target was not updated. `rolled_back` is the safety net working; `stuck` (acknowledged, neither converged nor rolled back within the gate timeout) is a bricked update |
+| `orbit_desired_delivery_seconds` | — | From a desired state written for a reachable node (the later of its wave's start and its return in range) to the agent acknowledging the run. Buckets include 30 s, the delivery SLO's threshold |
+
+Counting each outcome once: the operator remembers which nodes of the current run it
+counted. After a restart (or a new leader), what a run had reached before is marked as
+seen without being counted; outcomes reached while no operator ran are lost. The
+counters may undercount, never count twice. Label values start at zero.
+
+**Gauges**, read from the cache at scrape time: `orbit_edgenode_reachable{node}`,
+`orbit_edgenode_info{node,version,phase}` (always 1),
+`orbit_edgenode_last_seen_timestamp_seconds{node}`,
+`orbit_edgenode_contact_interval_seconds{node}`,
+`orbit_rollout_info{rollout,target,phase}` (always 1), and
+`orbit_rollout_nodes{rollout,state}` (`updated`, `failed`, `pending`). A node out of range
+is a value, not a missing series.
+
 ## Testing strategy
 
 - Unit tests for wave planning and gate evaluation (pure functions).
