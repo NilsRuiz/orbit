@@ -12,7 +12,7 @@ platform/
   nats-hub/     NATS 2.15.3 + JetStream (domain "hub"), leaf-node port behind an internal LB
   operator/     orbit-operator (operator/config/default, released image, in-cluster NATS)
   nats-leaf/    NATS leaf node on each edge node
-  monitoring/   kube-prometheus-stack, not deployed until Phase 4 (SLOs, dashboards)
+  monitoring/   kube-prometheus-stack on the hub: Prometheus, Alertmanager, Grafana
 fleets/
   dev/          what is deployed to the dev fleets: Fleet constellation-alpha, Rollout
                 payload. The only directory a release changes
@@ -87,6 +87,37 @@ kubectl -n nats create secret generic nats-leaf-creds --from-file=node.creds=sat
 
 Adding a satellite changes nothing on the hub: issue its credentials, create its Secret,
 bootstrap it.
+
+## Monitoring
+
+The hub runs `kube-prometheus-stack` (`platform/monitoring`, chart pinned), applied first:
+the other Kustomizations use its CRDs. Its Prometheus scrapes the **operator**, whose
+metrics describe the fleet ([ADR-0011](../docs/adr/0011-fleet-telemetry-from-the-hub.md),
+`operator/README.md`), and the hub's **NATS** (the chart's exporter, `PodMonitor`). It never
+scrapes the satellites; each agent serves its own `/metrics` on its node.
+
+```bash
+# Grafana: user admin, password generated into a Secret.
+kubectl -n monitoring get secret kube-prometheus-stack-grafana -o jsonpath='{.data.admin-password}' | base64 -d; echo
+kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3000:80
+# Prometheus
+kubectl -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9090
+```
+
+- **Retention: 2 days, no disk.** The cloud hub lives for a session. The SLOs' 30-day
+  windows need a long-lived hub: a PVC (`prometheusSpec.storageSpec`) and
+  `retention: 30d`.
+- **Sized from the k3d fleet**: ~1.1 GB working set in all (Prometheus ~520 Mi, Grafana
+  ~320 Mi and two ~80 Mi sidecars, the rest under 40 Mi each). It fits the GKE hub's
+  `e2-standard-2` node beside NATS and the operator.
+- **Off, to save memory**: node-exporter (container metrics through the kubelet are
+  enough), and the etcd, scheduler, controller-manager and kube-proxy monitors, out of
+  reach on GKE and k3s.
+- **Scraping the operator**: HTTPS with authentication. Prometheus presents its service
+  account token, allowed by the operator's `metrics-reader` role only
+  (`platform/operator/monitor.yaml`). The operator's certificate is self-signed, so the
+  scrape skips its verification: encrypted and authenticated, but the server's identity
+  is not checked. cert-manager would remove that (#139).
 
 ## Releasing on the cloud fleet
 

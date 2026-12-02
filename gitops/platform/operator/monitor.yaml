@@ -1,0 +1,41 @@
+# The hub's Prometheus scrapes the operator's metrics: the fleet's (ADR-0011) and
+# controller-runtime's. The endpoint is HTTPS with authentication and authorization
+# (kubebuilder's default): Prometheus presents its service account token, which the
+# operator checks with a TokenReview and a SubjectAccessReview on GET /metrics.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: operator
+  namespace: operator-system
+spec:
+  selector:
+    matchLabels:
+      control-plane: controller-manager
+      app.kubernetes.io/name: operator
+  endpoints:
+    - port: https
+      path: /metrics
+      scheme: https
+      # Deprecated in favour of `authorization`, which takes a Secret, not the pod's own
+      # projected token.
+      bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+      tlsConfig:
+        # The operator serves a self-signed certificate (no cert-manager on the hub):
+        # encrypted and authenticated by the token, but the server's identity is not
+        # verified. Accepted inside the cluster; cert-manager would remove it.
+        insecureSkipVerify: true
+---
+# Only what reading the metrics needs: the operator's metrics-reader role
+# (nonResourceURLs /metrics, get), for Prometheus' service account.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: operator-metrics-reader-prometheus
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: operator-metrics-reader
+subjects:
+  - kind: ServiceAccount
+    name: kube-prometheus-stack-prometheus
+    namespace: monitoring

@@ -59,6 +59,9 @@ spec:
           value: { name: nats-auth, secret: { secretName: nats-auth } }
     promExporter:
       enabled: true
+      # Scraped by the hub's Prometheus (gitops/platform/monitoring): JetStream health.
+      podMonitor:
+        enabled: true
 ---
 # Leaf-node port exposed only inside the VPC (no public LB, ADR-0005).
 apiVersion: v1
