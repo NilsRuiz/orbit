@@ -18,6 +18,7 @@ import (
 	"github.com/nats-io/nats-server/v2/server"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -25,6 +26,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	fleetv1alpha1 "github.com/NilsRuiz/orbit/operator/api/v1alpha1"
+	"github.com/NilsRuiz/orbit/operator/internal/metrics"
 	"github.com/NilsRuiz/orbit/operator/internal/testenv"
 )
 
@@ -107,6 +109,12 @@ func (c *clock) now() time.Time   { return time.Unix(0, c.ns.Load()).UTC() }
 // the end of the test, or earlier with the returned stop function.
 func run(t *testing.T, h *hub, clk *clock) (stop func(), rec *events.FakeRecorder) {
 	t.Helper()
+	return runWith(t, h, clk, nil)
+}
+
+// runWith is run with the ingester adjusted by configure (metrics, a failing client).
+func runWith(t *testing.T, h *hub, clk *clock, configure func(*Ingester)) (stop func(), rec *events.FakeRecorder) {
+	t.Helper()
 	nc, err := nats.Connect(h.url)
 	if err != nil {
 		t.Fatal(err)
@@ -119,6 +127,9 @@ func run(t *testing.T, h *hub, clk *clock) (stop func(), rec *events.FakeRecorde
 		Log:        slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Now:        clk.now,
 		SetupRetry: 100 * time.Millisecond,
+	}
+	if configure != nil {
+		configure(in)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
@@ -614,4 +625,65 @@ func TestIngesterKeepsAnExistingStream(t *testing.T) {
 		}
 		return info.Config.MaxAge == 7*24*time.Hour
 	})
+}
+
+// failingGets fails every Get while fail is set: the API server is unavailable.
+type failingGets struct {
+	client.Client
+	fail atomic.Bool
+}
+
+func (c *failingGets) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if c.fail.Load() {
+		return apierrors.NewServiceUnavailable("test: API server down")
+	}
+	return c.Client.Get(ctx, key, obj, opts...)
+}
+
+func statusMessages(m *metrics.Metrics, result string) float64 {
+	return testutil.ToFloat64(m.StatusMessages.WithLabelValues(result))
+}
+
+// The status ingestion SLI (ADR-0011): every status message is counted once by result.
+func TestStatusMessagesAreCountedByResult(t *testing.T) {
+	h := startHub(t)
+	m := metrics.New()
+	flaky := &failingGets{Client: k8s}
+	runWith(t, h, newClock(time.Now().Add(-time.Hour)), func(in *Ingester) {
+		in.Metrics = m
+		in.Client = flaky
+	})
+	name := nodeName(t, "sat")
+	registered(t, h, name, Heartbeat{Current: "1.0.0", Phase: "idle"})
+
+	status(t, h, Status{NodeID: name, Phase: "applying", Current: "1.0.0", Target: "1.1.0", RolloutID: "r-1"})
+	// Invalid for good: a payload naming another node than its subject, and bad JSON.
+	other, err := json.Marshal(Status{NodeID: name + "-other", Phase: "idle"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, data := range [][]byte{other, []byte("{not json")} {
+		if _, err := h.js.Publish(context.Background(), "orbit.edge."+name+".status", data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eventually(t, "1 ok and 2 invalid", func() bool {
+		return statusMessages(m, metrics.StatusOK) == 1 && statusMessages(m, metrics.StatusInvalid) == 2
+	})
+
+	// The API server is down: the message is retried, then applied once it is back.
+	flaky.fail.Store(true)
+	seq := status(t, h, Status{NodeID: name, Phase: "idle", Current: "1.1.0", RolloutID: "r-1"})
+	eventually(t, "a retry", func() bool { return statusMessages(m, metrics.StatusRetry) >= 1 })
+	flaky.fail.Store(false)
+	deadline := time.Now().Add(15 * time.Second) // redelivery waits nakDelay
+	for statusMessages(m, metrics.StatusOK) != 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("ok = %v, want 2 after the retry", statusMessages(m, metrics.StatusOK))
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if en, _ := get(t, name); en.Status.ObservedStatusSeq != int64(seq) {
+		t.Errorf("observed seq = %d, want %d", en.Status.ObservedStatusSeq, seq)
+	}
 }
