@@ -204,7 +204,8 @@ make dev-down
 - [x] **Phase 2** — operator: `EdgeNode` registration from heartbeats, `Rollout` waves
 - [x] **Phase 3** — GCP: Terraform hub + edge VMs, Flux bootstrap, OIDC from CI
   ([cloud demo](docs/runbooks/cloud-demo.md))
-- [ ] **Phase 4** — SRE: SLOs (Sloth), alerting, Grafana dashboards
+- [x] **Phase 4** — SRE: SLOs (Sloth), alerting, Grafana dashboards
+  ([watching the fleet](#watching-the-fleet))
 - [ ] **Phase 5** — Chaos: link cuts / latency / bandwidth, a written postmortem
 - [ ] **Phase 6** — Second provider for edge nodes (Scaleway) behind the same module interface
 
