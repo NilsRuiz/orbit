@@ -51,6 +51,31 @@ about 20 s.
 | `ORBIT_PAYLOAD_NAME` | `payload` | `k3s`: name shared by the `OCIRepository`, the `Kustomization` and the Deployment |
 | `ORBIT_SIM_BAD_VERSIONS` | — | `sim`: comma-separated versions the simulator reports unhealthy |
 | `ORBIT_NODE_LABELS` | — | `orbit.io/<name>=<value>` pairs, comma-separated (e.g. `orbit.io/constellation=alpha`). Sent in heartbeats; the operator mirrors them on the `EdgeNode` and `Fleet`s select on them (ADR-0007). Other prefixes are refused at start-up |
+| `ORBIT_HTTP_ADDR` | `:8080` | Health and metrics endpoints (below) |
+
+## Health and metrics
+
+Served on `ORBIT_HTTP_ADDR` (`internal/obs`), for the node itself: the hub does not scrape
+them, the fleet's metrics come from the operator
+([ADR-0011](../docs/adr/0011-fleet-telemetry-from-the-hub.md)).
+
+| Endpoint | 200 when | 503 when |
+|---|---|---|
+| `/healthz` (liveness) | the agent's loops are alive | a `Reconcile` (or the boot's `Resume`) has run longer than `ORBIT_VERIFY_TIMEOUT` + 2 min, or the heartbeat loop missed 3 intervals |
+| `/readyz` (readiness) | local start-up is done: state loaded, interrupted transition resumed, running version re-asserted | still starting |
+
+**A link outage to the hub is never unhealthy nor unready.** The heartbeat loop ticks
+whether or not the heartbeat is sent, and nothing that waits for the hub (the desired
+state's bucket) is part of start-up: a satellite out of range is normal (ADR-0002), and
+restarting the agent would not bring the link back.
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `orbit_agent_phase` | `phase` | 1 for the current phase (`idle`, `applying`, `verifying`, `rolled-back`), 0 for the others |
+| `orbit_agent_rollbacks_total` | — | Rollbacks by this process: dead man's switch, failed apply, interrupted transition at boot |
+| `orbit_agent_version_info` | `current`, `target` | Always 1: the running version, and the one being applied (empty when idle) |
+
+Plus the Go runtime's and the process's metrics (`go_*`, `process_*`).
 
 ## Payload drivers
 
@@ -170,7 +195,7 @@ JSON on stdout (`log/slog`). NATS connection events worth alerting on:
 - [x] **K3s payload driver** (#86): set the local Flux `OCIRepository` tag, check that the
       revision is applied and the Deployment rolled out
       ([ADR-0009](../docs/adr/0009-payload-driver-flux-oci.md)).
-- [ ] **Metrics**: Prometheus endpoint (`orbit_agent_phase`, `orbit_agent_rollbacks_total`).
+- [x] **Metrics and health** (#101): `/metrics`, `/healthz`, `/readyz` (above).
 - [ ] Verify KV watch recovery after long link cuts (chaos test, phase 5). A clean cut
       (connections closed) is covered by `TestConvergenceAfterLeafLinkCut`. Still open: a
       silent cut (packets dropped, sockets left open) and a degraded link.

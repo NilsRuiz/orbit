@@ -89,6 +89,9 @@ type Reconciler struct {
 	log      *slog.Logger
 	// snapshot is read by other goroutines (heartbeat); st is owned by the reconcile loop.
 	snapshot atomic.Pointer[state.State]
+	// rollbacks and inFlight are read by the health and metrics endpoints.
+	rollbacks atomic.Uint64
+	inFlight  atomic.Int64 // UnixNano when the running Reconcile/Resume started, 0 if none
 }
 
 // New returns a Reconciler starting from the persisted state initial.
@@ -104,9 +107,30 @@ func New(cfg Config, initial state.State, store Store, a Applier, h HealthChecke
 // State returns a copy of the last persisted state. Safe for concurrent use.
 func (r *Reconciler) State() state.State { return *r.snapshot.Load() }
 
+// Rollbacks returns how many rollbacks this process made. Safe for concurrent use.
+func (r *Reconciler) Rollbacks() uint64 { return r.rollbacks.Load() }
+
+// InFlightSince returns when the running Reconcile or Resume started, or the zero time if
+// none runs. A call running far longer than the verify timeout is hung. Safe for
+// concurrent use.
+func (r *Reconciler) InFlightSince() time.Time {
+	ns := r.inFlight.Load()
+	if ns == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, ns)
+}
+
+// begin marks a call in flight; the returned function ends it.
+func (r *Reconciler) begin() func() {
+	r.inFlight.Store(time.Now().UnixNano())
+	return func() { r.inFlight.Store(0) }
+}
+
 // Resume finishes a transition interrupted by a crash or reboot: if we died while
 // applying/verifying, the pending version is not trusted and we go back to Current.
 func (r *Reconciler) Resume(ctx context.Context) error {
+	defer r.begin()()
 	switch r.st.Phase {
 	case state.PhaseApplying, state.PhaseVerifying:
 		r.log.Warn("interrupted transition found at boot, rolling back", "pending", r.st.Pending, "current", r.st.Current)
@@ -119,6 +143,7 @@ func (r *Reconciler) Resume(ctx context.Context) error {
 // Reconcile converges the node towards d. It blocks until the transition is finished
 // (healthy or rolled back) or ctx is cancelled.
 func (r *Reconciler) Reconcile(ctx context.Context, d Desired) error {
+	defer r.begin()()
 	if d.Version == "" {
 		return fmt.Errorf("desired version is empty")
 	}
@@ -208,6 +233,7 @@ func (r *Reconciler) rollback(ctx context.Context, reason string) error {
 	}
 	r.st.LastFailed = failed
 	r.st.Pending = ""
+	r.rollbacks.Add(1)
 	return r.transition(ctx, state.PhaseRolledBack, reason)
 }
 

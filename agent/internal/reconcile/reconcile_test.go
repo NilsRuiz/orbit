@@ -211,3 +211,63 @@ func equal(a, b []state.Phase) bool {
 	}
 	return true
 }
+
+func TestReconcile_CountsRollbacks(t *testing.T) {
+	a := &fakeApplier{}
+	r, _ := newTest(state.State{Current: "1.0.0", Phase: state.PhaseIdle}, a, fakeHealth{unhealthy: "6.6.6"})
+
+	if err := r.Reconcile(context.Background(), Desired{Version: "6.6.6"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Reconcile(context.Background(), Desired{Version: "1.1.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.Rollbacks(); got != 1 {
+		t.Fatalf("Rollbacks() = %d, want 1 (a healthy update is not one)", got)
+	}
+
+	// A transition interrupted by a reboot is rolled back at boot: counted too.
+	r2, _ := newTest(state.State{Current: "1.0.0", Pending: "1.1.0", Phase: state.PhaseVerifying}, &fakeApplier{}, fakeHealth{})
+	if err := r2.Resume(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := r2.Rollbacks(); got != 1 {
+		t.Fatalf("Rollbacks() after Resume = %d, want 1", got)
+	}
+}
+
+// probeHealth reports healthy, recording what InFlightSince said during the check.
+type probeHealth struct {
+	r    *Reconciler
+	seen *time.Time
+}
+
+func (p probeHealth) Healthy(context.Context, string) (bool, error) {
+	*p.seen = p.r.InFlightSince()
+	return true, nil
+}
+
+func TestReconcile_InFlightSinceCoversTheCallOnly(t *testing.T) {
+	var seen time.Time
+	h := probeHealth{seen: &seen}
+	rep := &memReporter{}
+	cfg := Config{NodeID: "sat-test", VerifyTimeout: time.Second, VerifyInterval: 5 * time.Millisecond}
+	r := New(cfg, state.State{Current: "1.0.0", Phase: state.PhaseIdle}, &memStore{}, &fakeApplier{}, h, rep,
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	h.r = r
+	r.health = h
+
+	if !r.InFlightSince().IsZero() {
+		t.Fatal("InFlightSince() is set before any call")
+	}
+	before := time.Now()
+	if err := r.Reconcile(context.Background(), Desired{Version: "1.1.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if seen.Before(before) || seen.After(time.Now()) {
+		t.Fatalf("InFlightSince() during the call = %v, want the call's start (after %v)", seen, before)
+	}
+	if !r.InFlightSince().IsZero() {
+		t.Fatalf("InFlightSince() = %v after the call, want zero", r.InFlightSince())
+	}
+}

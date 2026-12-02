@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/NilsRuiz/orbit/agent/internal/config"
+	"github.com/NilsRuiz/orbit/agent/internal/obs"
 	"github.com/NilsRuiz/orbit/agent/internal/payload"
 	"github.com/NilsRuiz/orbit/agent/internal/reconcile"
 	"github.com/NilsRuiz/orbit/agent/internal/state"
@@ -61,6 +62,17 @@ func run() error {
 		VerifyInterval: time.Second,
 	}, st, store, drv, drv, nc, log)
 
+	// Probes answer from here on; NATS connects in the background (RetryOnFailedConnect).
+	srv := &obs.Server{Source: rec, HeartbeatEvery: cfg.HeartbeatInterval, VerifyTimeout: cfg.VerifyTimeout}
+	errc := make(chan error, 1)
+	go func() {
+		err := srv.Run(ctx, cfg.HTTPAddr, log)
+		if err != nil {
+			log.Error("health and metrics endpoints stopped", "err", err)
+		}
+		errc <- err
+	}()
+
 	// Finish any transition interrupted by a crash/reboot before accepting new work.
 	if err := rec.Resume(ctx); err != nil {
 		return err
@@ -73,7 +85,10 @@ func run() error {
 		}
 	}
 
-	go heartbeat(ctx, nc, rec, cfg.NodeLabels, cfg.HeartbeatInterval, log)
+	go heartbeat(ctx, nc, rec, srv, cfg.NodeLabels, cfg.HeartbeatInterval, log)
+	// Ready once local start-up is done. Watching the desired state waits for the hub's
+	// bucket, so for the link: a satellite out of range is not unready.
+	srv.SetReady()
 
 	desired, err := nc.WatchDesired(ctx)
 	if err != nil {
@@ -85,7 +100,8 @@ func run() error {
 		}
 	}
 	log.Info("shutting down")
-	return nil
+	stop()
+	return <-errc
 }
 
 // driver applies payload versions and checks their health.
@@ -107,7 +123,9 @@ func newDriver(cfg config.Config, log *slog.Logger) (driver, error) {
 	return payload.Sim{ApplyDelay: 2 * time.Second, BadVersions: cfg.SimBadVersions}, nil
 }
 
-func heartbeat(ctx context.Context, nc *transport.NATS, rec *reconcile.Reconciler, labels map[string]string, every time.Duration, log *slog.Logger) {
+// heartbeat sends the node's state every interval. Each tick is a liveness beat, sent or
+// not: out of range, the loop is still alive.
+func heartbeat(ctx context.Context, nc *transport.NATS, rec *reconcile.Reconciler, srv *obs.Server, labels map[string]string, every time.Duration, log *slog.Logger) {
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
@@ -115,6 +133,7 @@ func heartbeat(ctx context.Context, nc *transport.NATS, rec *reconcile.Reconcile
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			srv.Beat()
 			st := rec.State()
 			hb := transport.Heartbeat{Current: st.Current, Phase: string(st.Phase), RolloutID: st.RolloutID, Labels: labels}
 			if err := nc.Heartbeat(hb); err != nil {
