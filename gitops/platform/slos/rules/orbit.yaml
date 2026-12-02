@@ -212,7 +212,7 @@ spec:
   - name: sloth-slo-sli-recordings-orbit-desired-delivery
     rules:
     - expr: |
-        (sum(rate(orbit_desired_delivery_seconds_count[5m])) - sum(rate(orbit_desired_delivery_seconds_bucket{le="30"}[5m])))
+        (sum(rate(orbit_desired_delivery_seconds_count[5m])) - sum(rate(orbit_desired_delivery_seconds_bucket{le=~"30(\\.0)?"}[5m])))
         /
         (sum(rate(orbit_desired_delivery_seconds_count[5m])))
       labels:
@@ -223,7 +223,7 @@ spec:
         sloth_window: 5m
       record: slo:sli_error:ratio_rate5m
     - expr: |
-        (sum(rate(orbit_desired_delivery_seconds_count[30m])) - sum(rate(orbit_desired_delivery_seconds_bucket{le="30"}[30m])))
+        (sum(rate(orbit_desired_delivery_seconds_count[30m])) - sum(rate(orbit_desired_delivery_seconds_bucket{le=~"30(\\.0)?"}[30m])))
         /
         (sum(rate(orbit_desired_delivery_seconds_count[30m])))
       labels:
@@ -234,7 +234,7 @@ spec:
         sloth_window: 30m
       record: slo:sli_error:ratio_rate30m
     - expr: |
-        (sum(rate(orbit_desired_delivery_seconds_count[1h])) - sum(rate(orbit_desired_delivery_seconds_bucket{le="30"}[1h])))
+        (sum(rate(orbit_desired_delivery_seconds_count[1h])) - sum(rate(orbit_desired_delivery_seconds_bucket{le=~"30(\\.0)?"}[1h])))
         /
         (sum(rate(orbit_desired_delivery_seconds_count[1h])))
       labels:
@@ -245,7 +245,7 @@ spec:
         sloth_window: 1h
       record: slo:sli_error:ratio_rate1h
     - expr: |
-        (sum(rate(orbit_desired_delivery_seconds_count[2h])) - sum(rate(orbit_desired_delivery_seconds_bucket{le="30"}[2h])))
+        (sum(rate(orbit_desired_delivery_seconds_count[2h])) - sum(rate(orbit_desired_delivery_seconds_bucket{le=~"30(\\.0)?"}[2h])))
         /
         (sum(rate(orbit_desired_delivery_seconds_count[2h])))
       labels:
@@ -256,7 +256,7 @@ spec:
         sloth_window: 2h
       record: slo:sli_error:ratio_rate2h
     - expr: |
-        (sum(rate(orbit_desired_delivery_seconds_count[6h])) - sum(rate(orbit_desired_delivery_seconds_bucket{le="30"}[6h])))
+        (sum(rate(orbit_desired_delivery_seconds_count[6h])) - sum(rate(orbit_desired_delivery_seconds_bucket{le=~"30(\\.0)?"}[6h])))
         /
         (sum(rate(orbit_desired_delivery_seconds_count[6h])))
       labels:
@@ -267,7 +267,7 @@ spec:
         sloth_window: 6h
       record: slo:sli_error:ratio_rate6h
     - expr: |
-        (sum(rate(orbit_desired_delivery_seconds_count[1d])) - sum(rate(orbit_desired_delivery_seconds_bucket{le="30"}[1d])))
+        (sum(rate(orbit_desired_delivery_seconds_count[1d])) - sum(rate(orbit_desired_delivery_seconds_bucket{le=~"30(\\.0)?"}[1d])))
         /
         (sum(rate(orbit_desired_delivery_seconds_count[1d])))
       labels:
@@ -278,7 +278,7 @@ spec:
         sloth_window: 1d
       record: slo:sli_error:ratio_rate1d
     - expr: |
-        (sum(rate(orbit_desired_delivery_seconds_count[3d])) - sum(rate(orbit_desired_delivery_seconds_bucket{le="30"}[3d])))
+        (sum(rate(orbit_desired_delivery_seconds_count[3d])) - sum(rate(orbit_desired_delivery_seconds_bucket{le=~"30(\\.0)?"}[3d])))
         /
         (sum(rate(orbit_desired_delivery_seconds_count[3d])))
       labels:

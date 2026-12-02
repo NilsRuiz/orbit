@@ -160,3 +160,46 @@ tests:
       - eval_time: 10m
         alertname: OrbitUpdatesBrickBudgetBurn
         exp_alerts: []
+
+  # Prometheus 3 stores a classic histogram's le as a float string ("30.0"), as the hub's
+  # Prometheus scrapes it: the delivery SLO must read those. Half the deliveries take more
+  # than 30 s: the budget burns.
+  - name: Slow deliveries burn the desired-delivery budget
+    interval: 1m
+    input_series:
+      - series: orbit_desired_delivery_seconds_bucket{le="15.0"}
+        values: "0+5x20"
+      - series: orbit_desired_delivery_seconds_bucket{le="30.0"}
+        values: "0+5x20"
+      - series: orbit_desired_delivery_seconds_bucket{le="60.0"}
+        values: "0+10x20"
+      - series: orbit_desired_delivery_seconds_bucket{le="+Inf"}
+        values: "0+10x20"
+      - series: orbit_desired_delivery_seconds_count
+        values: "0+10x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OrbitDesiredDeliveryBudgetBurn
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              sloth_severity: page
+              sloth_id: orbit-desired-delivery
+              sloth_service: orbit
+              sloth_slo: desired-delivery
+              owner: orbit
+            exp_annotations:
+              summary: Reachable nodes take more than 30 s to get their desired state.
+              title: (page) orbit desired-delivery SLO error budget burn rate is too fast.
+              runbook_url: https://github.com/NilsRuiz/orbit/blob/main/docs/runbooks/ErrorBudgetBurnFast.md
+          - exp_labels:
+              severity: ticket
+              sloth_severity: ticket
+              sloth_id: orbit-desired-delivery
+              sloth_service: orbit
+              sloth_slo: desired-delivery
+              owner: orbit
+            exp_annotations:
+              summary: Reachable nodes take more than 30 s to get their desired state.
+              title: (ticket) orbit desired-delivery SLO error budget burn rate is too fast.
+              runbook_url: https://github.com/NilsRuiz/orbit/blob/main/docs/runbooks/ErrorBudgetBurnFast.md
