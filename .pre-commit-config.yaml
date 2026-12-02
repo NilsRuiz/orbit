@@ -46,6 +46,9 @@ repos:
     rev: v0.11.0.1-1
     hooks:
       - id: shellcheck
+        # Follow sourced files (hack/k3d/linkchaos.sh): without -x, a commit of a script
+        # without the file it sources fails with SC1091.
+        args: [-x]
 
   - repo: local
     hooks:
