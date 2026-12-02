@@ -135,8 +135,13 @@ Each has a page and a ticket burn-rate alert. The rules in `platform/slos/rules`
 generated: change the spec, run `make slo-generate`, commit both. `make verify-slo` (and
 CI) regenerates them, fails on any difference, and checks them with promtool. A node out of
 range is never an error. With few events, one stuck node burns a 99.9 % budget at once:
-that is the honest reading of a small fleet. Alertmanager has no receiver yet: alerts are
-seen in its UI and in Grafana.
+that is the honest reading of a small fleet.
+
+Beside them, hand-written **symptom alerts** (`platform/slos/alerts`): `EdgeNodeSilent`,
+`RolloutHalted`, `HubNatsJetStreamDegraded`, and `OrbitFleetMetricsMissing` (the operator
+not scraped: every SLO would be blind). Their promtool unit tests are in
+`platform/slos/tests`, run by `make verify-slo`. Runbooks: [docs/runbooks](../docs/runbooks/README.md).
+Alertmanager has no receiver yet: alerts are seen in its UI and in Grafana.
 
 ## Releasing on the cloud fleet
 

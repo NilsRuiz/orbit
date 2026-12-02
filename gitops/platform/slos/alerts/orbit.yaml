@@ -1,0 +1,63 @@
+# Orbit's symptom alerts, hand-written (the SLOs' burn-rate alerts are generated in
+# ../rules). Tested with promtool: ../tests. Each links to its runbook in docs/runbooks.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: orbit-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: orbit-fleet
+      rules:
+        # Out of range is normal: Unreachable after 2 × contactInterval is an orbit's
+        # gap. Three intervals of silence is more than a gap.
+        - alert: EdgeNodeSilent
+          expr: |
+            time() - orbit_edgenode_last_seen_timestamp_seconds
+              > 3 * orbit_edgenode_contact_interval_seconds
+          for: 5m
+          labels:
+            severity: ticket
+          annotations:
+            summary: "{{ $labels.node }} has been silent for more than 3 contact intervals."
+            description: >-
+              Last seen {{ $value | humanizeDuration }} ago. Longer than an orbit's gap:
+              the node, its link or its agent may be down.
+            runbook_url: https://github.com/NilsRuiz/orbit/blob/main/docs/runbooks/EdgeNodeSilent.md
+
+        # Nothing is broken (the bad version stopped at its wave and was reverted), but
+        # the fleet waits for a release that fixes it.
+        - alert: RolloutHalted
+          expr: orbit_rollout_info{phase="Halted"} == 1
+          for: 1m
+          labels:
+            severity: ticket
+          annotations:
+            summary: "Rollout {{ $labels.rollout }} to {{ $labels.target }} halted at its health gate."
+            runbook_url: https://github.com/NilsRuiz/orbit/blob/main/docs/runbooks/RolloutHalted.md
+
+    - name: orbit-hub
+      rules:
+        # Without JetStream there are no desired states to deliver nor statuses to ingest:
+        # no release can happen.
+        - alert: HubNatsJetStreamDegraded
+          expr: |
+            absent(up{job="nats/nats"} == 1)
+              or nats_server_jetstream_disabled == 1
+          for: 5m
+          labels:
+            severity: page
+          annotations:
+            summary: The hub's NATS is not scraped, or its JetStream is disabled.
+            runbook_url: https://github.com/NilsRuiz/orbit/blob/main/docs/runbooks/HubNatsJetStreamDegraded.md
+
+        # The fleet's metrics come from the operator (ADR-0011): without them every SLO
+        # and fleet alert is silent, and silence is not success.
+        - alert: OrbitFleetMetricsMissing
+          expr: absent(up{job="operator-controller-manager-metrics-service"} == 1)
+          for: 5m
+          labels:
+            severity: page
+          annotations:
+            summary: The operator's metrics are not scraped; SLOs and fleet alerts are blind.
+            runbook_url: https://github.com/NilsRuiz/orbit/blob/main/docs/runbooks/OrbitFleetMetricsMissing.md
