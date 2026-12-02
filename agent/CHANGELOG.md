@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/NilsRuiz/orbit/compare/agent-v0.5.1...agent-v0.6.0) (2026-12-02)
+
+
+### Features
+
+* **agent:** serve health and metrics endpoints ([#136](https://github.com/NilsRuiz/orbit/issues/136)) ([dbf3a5f](https://github.com/NilsRuiz/orbit/commit/dbf3a5f072ecf6669e72c771874d6c5577d439a4)), closes [#101](https://github.com/NilsRuiz/orbit/issues/101)
+
 ## [0.5.1](https://github.com/NilsRuiz/orbit/compare/agent-v0.5.0...agent-v0.5.1) (2026-11-28)
 
 
