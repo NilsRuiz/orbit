@@ -116,7 +116,9 @@ panel says what it shows. `make verify-slo` checks each panel's query with promt
   `retention: 30d`.
 - **Sized from the k3d fleet**: ~1.1 GB working set in all (Prometheus ~520 Mi, Grafana
   ~320 Mi and two ~80 Mi sidecars, the rest under 40 Mi each). It fits the GKE hub's
-  `e2-standard-2` node beside NATS and the operator.
+  `e2-standard-2` node beside NATS and the operator: measured on GKE, ~770 MB, and the
+  node at 55 % of its memory, with no second node (`docs/runbooks/cloud-demo.md`,
+  "Monitoring").
 - **Off, to save memory**: node-exporter (container metrics through the kubelet are
   enough), and the etcd, scheduler, controller-manager and kube-proxy monitors, out of
   reach on GKE and k3s.

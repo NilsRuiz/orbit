@@ -2,7 +2,8 @@
 
 A **procedure**, not an alert runbook: run a GKE hub and three edge VMs, release through
 pull requests, show a bad version stopped at the canary and a satellite out of range, then
-tear everything down. First run: 2026-12-01 (#91); the timings below are from it.
+tear everything down. First run: 2026-12-01 (#91); the timings below are from it. The
+[Monitoring](#monitoring) timings are from the second run, 2026-12-02 (#131).
 
 **Cost**: about $0.09/h billed, ~$0.19/h before credits (what the budget alert counts).
 A full session takes about 3 hours. **Always end with [Teardown](#teardown).**
@@ -15,8 +16,8 @@ A full session takes about 3 hours. **Always end with [Teardown](#teardown).**
 | `gcloud`, **in a path without accents or spaces** (e.g. `~/google-cloud-sdk`) | `gcloud compute ssh --tunnel-through-iap` fails on a path such as `~/Téléchargements/…` ("Special character couldn't be escaped for ProxyCommand") |
 | `gcloud components install gke-gcloud-auth-plugin` | `kubectl` authenticates to GKE through it |
 | `kustomize`, `kubeconform` | without them `make verify-gitops` skips its checks (CI still runs them) |
-| A GCP project with billing, `gcloud auth login`, `gcloud auth application-default login`, `gcloud auth application-default set-quota-project <PROJECT_ID>` | Terraform uses the application default credentials; the Budgets API needs a quota project |
-| The bootstrap applied, `envs/dev/terraform.tfvars` filled ([infra/terraform/README.md](../../infra/terraform/README.md)) | state bucket, APIs, budget, CI identity |
+| A GCP project linked to a billing account ([infra/terraform/README.md](../../infra/terraform/README.md), step 0), `gcloud auth login`, `gcloud auth application-default login`, `gcloud auth application-default set-quota-project <PROJECT_ID>` | Terraform uses the application default credentials; the Budgets API needs a quota project |
+| The bootstrap applied, `envs/dev/terraform.tfvars` filled ([infra/terraform/README.md](../../infra/terraform/README.md), steps 1 and 2) | state bucket, APIs, budget, CI identity |
 | NATS keys: `(cd agent && go run ./cmd/orbit-creds init)`, backed up | they sign every credential of the fleet ([ADR-0010](../adr/0010-nats-per-node-credentials.md)) |
 
 `master_authorized_cidrs` takes your **IPv4** (`curl -4 https://ifconfig.me`): the GKE
@@ -25,7 +26,11 @@ dynamic IP: update `terraform.tfvars` and apply (in place, about a minute).
 
 ## Bring the fleet up (about 15 min)
 
+**First check that your IPv4 has not changed** since the last session: with a dynamic IP,
+it is the usual cause of a `kubectl` that times out.
+
 ```bash
+curl -4 https://ifconfig.me         # must match master_authorized_cidrs in terraform.tfvars
 cd infra/terraform/envs/dev
 terraform plan -out=dev.tfplan      # review: 23 to add
 terraform apply dev.tfplan          # ~10 min, mostly the GKE control plane
@@ -123,20 +128,62 @@ after the cut: the hub keeps NATS's default ping interval (2 min); the 10 s ping
 [ADR-0006](../adr/0006-leaf-node-ping-tuning.md) are on the satellite's side. Reachability comes
 from heartbeats, so the rollout does not depend on it.
 
+## Monitoring
+
+The hub runs Prometheus, Alertmanager and Grafana (`gitops/README.md`, "Monitoring"),
+applied first by Flux. Open Grafana's *Orbit* folder (Fleet, Rollouts, SLOs dashboards):
+
+```bash
+C=gke_<PROJECT_ID>_europe-west1-b_orbit-hub-dev
+kubectl --context $C -n monitoring get secret kube-prometheus-stack-grafana \
+  -o jsonpath='{.data.admin-password}' | base64 -d; echo      # user admin; new each session
+kubectl --context $C -n monitoring port-forward svc/kube-prometheus-stack-grafana 3000:80
+```
+
+The alerts Alertmanager holds, without a port-forward:
+
+```bash
+kubectl --context $C get --raw \
+  /api/v1/namespaces/monitoring/services/kube-prometheus-stack-alertmanager:9093/proxy/api/v2/alerts \
+  | jq -r '.[] | "\(.labels.alertname) \(.labels.node // "") \(.status.state)"'
+```
+
+**Sizing, measured**: the hub stays on **one** `e2-standard-2` node, the autoscaler adds
+none, so the cost above holds. With the fleet, the operator and the monitoring stack: 3.3
+GB used of 6.2 GB allocatable (55 %), 0.3 CPU of 1.93; requests 44 % of memory, 61 % of
+CPU. The monitoring stack is ~770 MB of it (Grafana ~400 MB, Prometheus ~300 MB, the rest
+under 25 MB each). GKE also runs its own Managed Prometheus collector (`gmp-system`,
+~115 MB), unused by Orbit.
+
+The scenarios above fire the symptom alerts; each alert's runbook leads to the cause
+([index](README.md)):
+
+| Alert | Fired by | Measured |
+|---|---|---|
+| `RolloutHalted` | scenario 2 (`6.6.6`) | firing **~80 s** after the rollout is `Halted`; resolved **~20 s** after a good release starts a new run |
+| `EdgeNodeSilent` | scenario 3, a cut **longer than 15 min** | `Unreachable` at 10 min of silence (no alert: an orbit's gap), pending at ~15.5 min, firing at **20 min 24 s** (3 × `contactInterval`, then `for: 5m`); resolved **~20 s** after the link is restored |
+
+`RolloutHalted`'s delay is its 1 min `for` plus the scrape and evaluation intervals.
+
 ## Teardown
 
 Kubernetes created two things Terraform does not know: the leaf port's internal load
 balancer, which holds the reserved IP (`destroy` cannot release it), and the JetStream
 disk (left behind when the whole cluster goes). Remove them first, with Flux paused so
-that it does not recreate them:
+that it does not recreate them. NATS must stop before its PVC goes: Kubernetes keeps a
+PVC that a pod still mounts (finalizer `kubernetes.io/pvc-protection`), and `delete pvc`
+would wait forever.
 
 ```bash
 C=gke_<PROJECT_ID>_europe-west1-b_orbit-hub-dev
 kubectl --context $C -n flux-system patch kustomization flux-system --type merge -p '{"spec":{"suspend":true}}'
 kubectl --context $C -n flux-system patch kustomization nats-hub --type merge -p '{"spec":{"suspend":true}}'
+kubectl --context $C -n nats patch helmrelease nats --type merge -p '{"spec":{"suspend":true}}'
 kubectl --context $C -n nats delete service nats-leafnodes
-kubectl --context $C -n nats delete pvc --all
+kubectl --context $C -n nats delete statefulset nats           # stops nats-0, frees its PVC
+kubectl --context $C -n nats delete pvc --all                  # its PV and GCE disk go with it
 gcloud compute forwarding-rules list --project <PROJECT_ID>   # empty after ~1 min
+gcloud compute disks list --project <PROJECT_ID>              # only the nodes' boot disks
 cd infra/terraform/envs/dev && terraform destroy               # 23 destroyed
 ```
 
@@ -157,6 +204,7 @@ network created by Google (free).
 | Symptom | Cause | Fix |
 |---|---|---|
 | `apply` after a `destroy`: `Error 409 … WorkloadIdentityPool … already exists` | a deleted pool stays reserved 30 days; the CI identity was in `envs/dev` | fixed by #122: it is in `bootstrap` now, never torn down |
-| An edge VM's startup script stops on `Download failed` | a download at boot failed, before #114 | fixed: downloads are retried every 15 s |
+| An edge VM's startup script stops on `Download failed` | a download at boot failed, before #114 | fixed: downloads are retried every 15 s (not yet seen failing on a real run: on 2026-12-02 every download succeeded first time) |
+| `kubectl delete pvc` never returns, the PVC stays `Terminating` | `nats-0` still mounts it (`kubernetes.io/pvc-protection`) | Ctrl-C (the deletion stays recorded), suspend the `nats` HelmRelease, delete the StatefulSet: the PVC goes once the pod has |
 | `kubectl`: `gke-gcloud-auth-plugin not found` | plugin missing, or `gcloud`'s directory not on `PATH` | install it; check `command -v gcloud` |
 | `kubectl` times out | your IP changed | update `master_authorized_cidrs`, `terraform apply` |
