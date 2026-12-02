@@ -17,10 +17,27 @@ envs/
 ## A session, from nothing to a running fleet
 
 You run every `apply` and `destroy`; nothing applies from CI or from Claude (CLAUDE.md).
-Requirements: `terraform`, `gcloud`, `kubectl`, `go`, `jq`.
+Requirements: `terraform`, `gcloud`, `kubectl`, `go`, `jq`, and the details that bit the
+first run (gcloud's path, its GKE auth plugin, your IPv4): the
+[cloud demo's prerequisites](../../docs/runbooks/cloud-demo.md#prerequisites-once).
+
+**Step 0, once: a Google Cloud account, a billing account and a dedicated project.** Sign
+in to the [console](https://console.cloud.google.com) with a Google account and create a
+billing account (Billing; a new account starts with a free trial credit). Then give Orbit
+its own project, so that a teardown can never touch anything else:
 
 ```bash
-gcloud auth login && gcloud auth application-default login
+gcloud auth login
+gcloud billing accounts list                       # its ID: XXXXXX-XXXXXX-XXXXXX
+gcloud projects create <PROJECT_ID>                # globally unique, cannot be renamed
+gcloud billing projects link <PROJECT_ID> --billing-account <BILLING_ACCOUNT_ID>
+```
+
+The bootstrap enables the APIs it needs; nothing else is clicked in the console.
+
+```bash
+gcloud auth application-default login              # the credentials Terraform uses
+gcloud auth application-default set-quota-project <PROJECT_ID>   # the Budgets API needs it
 
 # 1. Bootstrap, once per project: state bucket, APIs, budget alert, CI identity.
 cd infra/terraform/bootstrap
@@ -30,7 +47,7 @@ terraform apply -var project_id=<PROJECT_ID> -var billing_account=<BILLING_ACCOU
 
 # 2. The environment: network, hub cluster, edge VMs.
 cd ../envs/dev
-cp terraform.tfvars.example terraform.tfvars   # edit values
+cp terraform.tfvars.example terraform.tfvars   # edit values; your IPv4: curl -4 https://ifconfig.me
 terraform init -backend-config="bucket=<PROJECT_ID>-orbit-tfstate"
 terraform plan                                  # review it before applying
 terraform apply
@@ -47,9 +64,13 @@ PROJECT_ID=<PROJECT_ID> ../../../hack/gcp/upload-node-creds.sh
 
 # Releases are pull requests on gitops/fleets/dev/rollout.yaml (gitops/README.md).
 
-# 6. Always, after the session.
+# 6. Always, after the session: first remove what Kubernetes created (the leaf port's load
+#    balancer, the JetStream disk), then destroy. Teardown in docs/runbooks/cloud-demo.md.
 terraform destroy
 ```
+
+A `destroy` alone leaves a GCE disk behind (billed) and may stall on the hub's reserved IP:
+follow the [teardown](../../docs/runbooks/cloud-demo.md#teardown).
 
 - **Steps 4 and 5 can run in either order.** The VMs start as soon as step 2 finishes, then
   wait for their credentials and for the hub (`journalctl -u google-startup-scripts` on a

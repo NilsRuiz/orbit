@@ -29,7 +29,13 @@ gcloud compute ssh orbit-dev-<node> --zone <zone> --tunnel-through-iap
 sudo k3s kubectl -n nats get pods                   # the leaf node
 sudo k3s kubectl -n orbit-system get pods           # the agent: restarts, Ready
 sudo k3s kubectl -n orbit-system logs deploy/orbit-agent --tail=50
+sudo k3s kubectl -n nats logs nats-leaf-0 -c nats --tail=20       # the leaf's link to the hub
 ```
+
+A link down shows in the leaf's log as one line every few seconds:
+`Error trying to connect as leafnode to remote server "<hub_leaf_ip>:7422" (attempt N):
+dial tcp <hub_leaf_ip>:7422: i/o timeout`. With the VM, its leaf and its agent all
+running, that is case 4 below.
 
 ## How do I mitigate it?
 
