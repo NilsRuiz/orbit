@@ -64,13 +64,13 @@
       "targets": [],
       "options": {
         "mode": "markdown",
-        "content": "Three SLOs over 30 days (ADR-0012, `gitops/platform/slos`). **Budget left**: the share of the 30-day error budget not yet spent. **Burn rate**: how fast it is spent now, 1 = exactly on budget; the page alert fires around 14\u00d7. With few events (a small fleet), ratios jump: one stuck node can spend a 99.9 % budget at once. *No data* means no event in the window."
+        "content": "Three SLOs over 30 days (ADR-0012, `gitops/platform/slos`). **Budget left**: the share of the 30-day error budget not yet spent. **Burn rate**: how fast it was spent over 30 days, 1 = exactly on budget (the page alert looks at the last hour, around 14\u00d7). With few events (a small fleet), ratios jump: one stuck node can spend a 99.9 % budget at once. *No data* means no event in the window."
       }
     },
     {
       "id": 2,
       "type": "stat",
-      "title": "Updates never brick a node: objective",
+      "title": "Never brick: objective",
       "description": "The updates-never-brick SLO's objective.",
       "datasource": {
         "type": "prometheus",
@@ -80,7 +80,7 @@
         "x": 0,
         "y": 3,
         "w": 4,
-        "h": 4
+        "h": 6
       },
       "targets": [
         {
@@ -99,6 +99,10 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
+          "noValue": "no data",
+          "color": {
+            "mode": "thresholds"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -108,6 +112,17 @@
               }
             ]
           },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "no event"
+                }
+              }
+            }
+          ],
           "decimals": 1
         },
         "overrides": []
@@ -128,7 +143,7 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "Updates never brick a node: budget left (30 d)",
+      "title": "Never brick: budget left (30 d)",
       "description": "Share of the 30-day error budget not spent yet.",
       "datasource": {
         "type": "prometheus",
@@ -138,7 +153,7 @@
         "x": 4,
         "y": 3,
         "w": 5,
-        "h": 4
+        "h": 6
       },
       "targets": [
         {
@@ -157,6 +172,10 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
+          "noValue": "no data",
+          "color": {
+            "mode": "thresholds"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -174,6 +193,17 @@
               }
             ]
           },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "no event"
+                }
+              }
+            }
+          ],
           "decimals": 1
         },
         "overrides": []
@@ -194,8 +224,8 @@
     {
       "id": 4,
       "type": "stat",
-      "title": "Updates never brick a node: burn rate",
-      "description": "Error budget spent now relative to plan (1 = on budget).",
+      "title": "Never brick: burn rate (30 d)",
+      "description": "Error budget spent over 30 days relative to plan (1 = exactly on budget). Over 30 days rather than 5 min: a small fleet has no event in most 5 min windows.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -204,7 +234,7 @@
         "x": 9,
         "y": 3,
         "w": 5,
-        "h": 4
+        "h": 6
       },
       "targets": [
         {
@@ -212,7 +242,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "slo:current_burn_rate:ratio{sloth_slo=\"updates-never-brick\"}",
+          "expr": "slo:period_burn_rate:ratio{sloth_slo=\"updates-never-brick\"}",
           "refId": "A",
           "legendFormat": "__auto",
           "instant": true,
@@ -223,6 +253,10 @@
       "fieldConfig": {
         "defaults": {
           "unit": "none",
+          "noValue": "no data",
+          "color": {
+            "mode": "thresholds"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -240,6 +274,17 @@
               }
             ]
           },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "no event"
+                }
+              }
+            }
+          ],
           "decimals": 2
         },
         "overrides": []
@@ -260,7 +305,7 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "Updates never brick a node: error ratio",
+      "title": "Never brick: error ratio",
       "description": "Bad events / all, over 5 min and 1 h, against the error budget (red line).",
       "datasource": {
         "type": "prometheus",
@@ -270,7 +315,7 @@
         "x": 14,
         "y": 3,
         "w": 10,
-        "h": 4
+        "h": 6
       },
       "targets": [
         {
@@ -320,12 +365,9 @@
       },
       "options": {
         "legend": {
-          "displayMode": "table",
+          "displayMode": "list",
           "placement": "bottom",
-          "calcs": [
-            "lastNotNull",
-            "max"
-          ]
+          "calcs": []
         },
         "tooltip": {
           "mode": "multi",
@@ -336,7 +378,7 @@
     {
       "id": 6,
       "type": "stat",
-      "title": "Desired state within 30 s: objective",
+      "title": "Delivery \u2264 30 s: objective",
       "description": "The desired-delivery SLO's objective.",
       "datasource": {
         "type": "prometheus",
@@ -344,9 +386,9 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 7,
+        "y": 9,
         "w": 4,
-        "h": 4
+        "h": 6
       },
       "targets": [
         {
@@ -365,6 +407,10 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
+          "noValue": "no data",
+          "color": {
+            "mode": "thresholds"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -374,6 +420,17 @@
               }
             ]
           },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "no event"
+                }
+              }
+            }
+          ],
           "decimals": 1
         },
         "overrides": []
@@ -394,7 +451,7 @@
     {
       "id": 7,
       "type": "stat",
-      "title": "Desired state within 30 s: budget left (30 d)",
+      "title": "Delivery \u2264 30 s: budget left (30 d)",
       "description": "Share of the 30-day error budget not spent yet.",
       "datasource": {
         "type": "prometheus",
@@ -402,9 +459,9 @@
       },
       "gridPos": {
         "x": 4,
-        "y": 7,
+        "y": 9,
         "w": 5,
-        "h": 4
+        "h": 6
       },
       "targets": [
         {
@@ -423,6 +480,10 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
+          "noValue": "no data",
+          "color": {
+            "mode": "thresholds"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -440,6 +501,17 @@
               }
             ]
           },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "no event"
+                }
+              }
+            }
+          ],
           "decimals": 1
         },
         "overrides": []
@@ -460,17 +532,17 @@
     {
       "id": 8,
       "type": "stat",
-      "title": "Desired state within 30 s: burn rate",
-      "description": "Error budget spent now relative to plan (1 = on budget).",
+      "title": "Delivery \u2264 30 s: burn rate (30 d)",
+      "description": "Error budget spent over 30 days relative to plan (1 = exactly on budget). Over 30 days rather than 5 min: a small fleet has no event in most 5 min windows.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
         "x": 9,
-        "y": 7,
+        "y": 9,
         "w": 5,
-        "h": 4
+        "h": 6
       },
       "targets": [
         {
@@ -478,7 +550,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "slo:current_burn_rate:ratio{sloth_slo=\"desired-delivery\"}",
+          "expr": "slo:period_burn_rate:ratio{sloth_slo=\"desired-delivery\"}",
           "refId": "A",
           "legendFormat": "__auto",
           "instant": true,
@@ -489,6 +561,10 @@
       "fieldConfig": {
         "defaults": {
           "unit": "none",
+          "noValue": "no data",
+          "color": {
+            "mode": "thresholds"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -506,6 +582,17 @@
               }
             ]
           },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "no event"
+                }
+              }
+            }
+          ],
           "decimals": 2
         },
         "overrides": []
@@ -526,7 +613,7 @@
     {
       "id": 9,
       "type": "timeseries",
-      "title": "Desired state within 30 s: error ratio",
+      "title": "Delivery \u2264 30 s: error ratio",
       "description": "Bad events / all, over 5 min and 1 h, against the error budget (red line).",
       "datasource": {
         "type": "prometheus",
@@ -534,9 +621,9 @@
       },
       "gridPos": {
         "x": 14,
-        "y": 7,
+        "y": 9,
         "w": 10,
-        "h": 4
+        "h": 6
       },
       "targets": [
         {
@@ -586,12 +673,9 @@
       },
       "options": {
         "legend": {
-          "displayMode": "table",
+          "displayMode": "list",
           "placement": "bottom",
-          "calcs": [
-            "lastNotNull",
-            "max"
-          ]
+          "calcs": []
         },
         "tooltip": {
           "mode": "multi",
@@ -602,7 +686,7 @@
     {
       "id": 10,
       "type": "stat",
-      "title": "Status messages ingested: objective",
+      "title": "Ingestion: objective",
       "description": "The status-ingestion SLO's objective.",
       "datasource": {
         "type": "prometheus",
@@ -610,9 +694,9 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 11,
+        "y": 15,
         "w": 4,
-        "h": 4
+        "h": 6
       },
       "targets": [
         {
@@ -631,6 +715,10 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
+          "noValue": "no data",
+          "color": {
+            "mode": "thresholds"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -640,6 +728,17 @@
               }
             ]
           },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "no event"
+                }
+              }
+            }
+          ],
           "decimals": 1
         },
         "overrides": []
@@ -660,7 +759,7 @@
     {
       "id": 11,
       "type": "stat",
-      "title": "Status messages ingested: budget left (30 d)",
+      "title": "Ingestion: budget left (30 d)",
       "description": "Share of the 30-day error budget not spent yet.",
       "datasource": {
         "type": "prometheus",
@@ -668,9 +767,9 @@
       },
       "gridPos": {
         "x": 4,
-        "y": 11,
+        "y": 15,
         "w": 5,
-        "h": 4
+        "h": 6
       },
       "targets": [
         {
@@ -689,6 +788,10 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
+          "noValue": "no data",
+          "color": {
+            "mode": "thresholds"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -706,6 +809,17 @@
               }
             ]
           },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "no event"
+                }
+              }
+            }
+          ],
           "decimals": 1
         },
         "overrides": []
@@ -726,17 +840,17 @@
     {
       "id": 12,
       "type": "stat",
-      "title": "Status messages ingested: burn rate",
-      "description": "Error budget spent now relative to plan (1 = on budget).",
+      "title": "Ingestion: burn rate (30 d)",
+      "description": "Error budget spent over 30 days relative to plan (1 = exactly on budget). Over 30 days rather than 5 min: a small fleet has no event in most 5 min windows.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
       },
       "gridPos": {
         "x": 9,
-        "y": 11,
+        "y": 15,
         "w": 5,
-        "h": 4
+        "h": 6
       },
       "targets": [
         {
@@ -744,7 +858,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "slo:current_burn_rate:ratio{sloth_slo=\"status-ingestion\"}",
+          "expr": "slo:period_burn_rate:ratio{sloth_slo=\"status-ingestion\"}",
           "refId": "A",
           "legendFormat": "__auto",
           "instant": true,
@@ -755,6 +869,10 @@
       "fieldConfig": {
         "defaults": {
           "unit": "none",
+          "noValue": "no data",
+          "color": {
+            "mode": "thresholds"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -772,6 +890,17 @@
               }
             ]
           },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "no event"
+                }
+              }
+            }
+          ],
           "decimals": 2
         },
         "overrides": []
@@ -792,7 +921,7 @@
     {
       "id": 13,
       "type": "timeseries",
-      "title": "Status messages ingested: error ratio",
+      "title": "Ingestion: error ratio",
       "description": "Bad events / all, over 5 min and 1 h, against the error budget (red line).",
       "datasource": {
         "type": "prometheus",
@@ -800,9 +929,9 @@
       },
       "gridPos": {
         "x": 14,
-        "y": 11,
+        "y": 15,
         "w": 10,
-        "h": 4
+        "h": 6
       },
       "targets": [
         {
@@ -852,12 +981,9 @@
       },
       "options": {
         "legend": {
-          "displayMode": "table",
+          "displayMode": "list",
           "placement": "bottom",
-          "calcs": [
-            "lastNotNull",
-            "max"
-          ]
+          "calcs": []
         },
         "tooltip": {
           "mode": "multi",
@@ -876,7 +1002,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 15,
+        "y": 21,
         "w": 24,
         "h": 6
       },

@@ -78,6 +78,10 @@
       "fieldConfig": {
         "defaults": {
           "unit": "none",
+          "noValue": "no data",
+          "color": {
+            "mode": "thresholds"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -86,7 +90,18 @@
                 "value": null
               }
             ]
-          }
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "no event"
+                }
+              }
+            }
+          ]
         },
         "overrides": []
       },
@@ -135,6 +150,10 @@
       "fieldConfig": {
         "defaults": {
           "unit": "none",
+          "noValue": "no data",
+          "color": {
+            "mode": "thresholds"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -143,7 +162,18 @@
                 "value": null
               }
             ]
-          }
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "no event"
+                }
+              }
+            }
+          ]
         },
         "overrides": []
       },
@@ -192,6 +222,10 @@
       "fieldConfig": {
         "defaults": {
           "unit": "none",
+          "noValue": "no data",
+          "color": {
+            "mode": "thresholds"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -204,7 +238,18 @@
                 "value": 1
               }
             ]
-          }
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "no event"
+                }
+              }
+            }
+          ]
         },
         "overrides": []
       },
@@ -253,6 +298,10 @@
       "fieldConfig": {
         "defaults": {
           "unit": "none",
+          "noValue": "no data",
+          "color": {
+            "mode": "thresholds"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -265,7 +314,18 @@
                 "value": 1
               }
             ]
-          }
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "no event"
+                }
+              }
+            }
+          ]
         },
         "overrides": []
       },
@@ -314,6 +374,10 @@
       "fieldConfig": {
         "defaults": {
           "unit": "none",
+          "noValue": "no data",
+          "color": {
+            "mode": "thresholds"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -322,7 +386,18 @@
                 "value": null
               }
             ]
-          }
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "no event"
+                }
+              }
+            }
+          ]
         },
         "overrides": []
       },
