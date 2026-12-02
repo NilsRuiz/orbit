@@ -94,6 +94,11 @@ spec:
         limits: { memory: 512Mi }
       # The dashboard and datasource sidecars: ~80Mi each, measured.
       sidecar:
+        # Dashboards go into the folder their ConfigMap's grafana_folder annotation names.
+        dashboards:
+          folderAnnotation: grafana_folder
+          provider:
+            foldersFromFilesStructure: true
         resources:
           requests: { cpu: 5m, memory: 64Mi }
           limits: { memory: 160Mi }

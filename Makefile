@@ -58,7 +58,7 @@ slo-generate: ## Generate the SLOs' Prometheus rules from their Sloth specs (git
 PROMTOOL := docker run --rm -u $$(id -u):$$(id -g) -v "$(CURDIR)/.cache/promrules:/rules:ro" --entrypoint promtool \
   quay.io/prometheus/prometheus:v3.16.0@sha256:9332054523223e2ddc18d8101799d54a4a8d823b030c53216f063a6c117773cd
 
-verify-slo: ## SLO rules match their specs; promtool checks every rule and runs the alert tests
+verify-slo: ## SLO rules match their specs; promtool checks every rule and dashboard query, runs the alert tests
 	@$(MAKE) -s slo-generate >/dev/null 2>&1 || { echo "sloth generate failed: run make slo-generate"; exit 1; }
 	@git diff --quiet -- gitops/platform/slos/rules && test -z "$$(git ls-files --others --exclude-standard gitops/platform/slos/rules)" \
 	  || { git status --short gitops/platform/slos/rules; echo "SLO rules out of date: run make slo-generate and commit"; exit 1; }
@@ -67,6 +67,7 @@ verify-slo: ## SLO rules match their specs; promtool checks every rule and runs 
 	@rm -rf .cache/promrules && mkdir -p .cache/promrules && for d in rules alerts; do \
 	  for f in gitops/platform/slos/$$d/*.yaml; do \
 	    sed -n '/^spec:/,$$p' "$$f" | sed '1d; s/^  //' > ".cache/promrules/$$d-$$(basename $$f)"; done; done
+	@python3 hack/scripts/dashboard-queries.py gitops/platform/monitoring/dashboards .cache/promrules/dashboards.yaml
 	@$(PROMTOOL) check rules $$(cd .cache/promrules && ls *.yaml | sed 's|^|/rules/|')
 	@for t in gitops/platform/slos/tests/*.yaml; do cp "$$t" ".cache/promrules/test-$$(basename $$t)"; done
 	@$(PROMTOOL) test rules $$(cd .cache/promrules && ls test-*.yaml | sed 's|^|/rules/|')
