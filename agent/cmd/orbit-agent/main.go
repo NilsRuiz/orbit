@@ -13,6 +13,7 @@ import (
 
 	"github.com/NilsRuiz/orbit/agent/internal/config"
 	"github.com/NilsRuiz/orbit/agent/internal/obs"
+	"github.com/NilsRuiz/orbit/agent/internal/outbox"
 	"github.com/NilsRuiz/orbit/agent/internal/payload"
 	"github.com/NilsRuiz/orbit/agent/internal/reconcile"
 	"github.com/NilsRuiz/orbit/agent/internal/state"
@@ -56,14 +57,21 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Statuses wait in a persisted outbox until the hub acknowledges them (ADR-0015): a
+	// transition never waits for the link, and a result reached out of range is not lost.
+	statuses, err := outbox.Open(cfg.StateDir, nc, log)
+	if err != nil {
+		return err
+	}
+	go statuses.Run(ctx)
 	rec := reconcile.New(reconcile.Config{
 		NodeID:         cfg.NodeID,
 		VerifyTimeout:  cfg.VerifyTimeout,
 		VerifyInterval: time.Second,
-	}, st, store, drv, drv, nc, log)
+	}, st, store, drv, drv, statuses, log)
 
 	// Probes answer from here on; NATS connects in the background (RetryOnFailedConnect).
-	srv := &obs.Server{Source: rec, HeartbeatEvery: cfg.HeartbeatInterval, VerifyTimeout: cfg.VerifyTimeout}
+	srv := &obs.Server{Source: rec, Outbox: statuses, HeartbeatEvery: cfg.HeartbeatInterval, VerifyTimeout: cfg.VerifyTimeout}
 	errc := make(chan error, 1)
 	go func() {
 		err := srv.Run(ctx, cfg.HTTPAddr, log)
@@ -135,7 +143,8 @@ func heartbeat(ctx context.Context, nc *transport.NATS, rec *reconcile.Reconcile
 		case <-t.C:
 			srv.Beat()
 			st := rec.State()
-			hb := transport.Heartbeat{Current: st.Current, Phase: string(st.Phase), RolloutID: st.RolloutID, Labels: labels}
+			hb := transport.Heartbeat{Current: st.Current, Phase: string(st.Phase), RolloutID: st.RolloutID, Labels: labels,
+				Epoch: st.Epoch, Seq: st.Seq}
 			if err := nc.Heartbeat(hb); err != nil {
 				log.Debug("heartbeat not sent", "err", err)
 			}
