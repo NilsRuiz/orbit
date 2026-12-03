@@ -1,6 +1,6 @@
 # ADR-0013: Simulate bad satellite links with tc and iptables, on the satellite's side
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-12-02
 
 ## Context
