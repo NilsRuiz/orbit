@@ -164,7 +164,10 @@ func (n *NATS) waitBucket(ctx context.Context) (jetstream.KeyValue, error) {
 	}
 }
 
-// Report publishes a status event to JetStream (stream ORBIT_STATUS on the hub).
+// Report publishes a status event to JetStream (stream ORBIT_STATUS on the hub) and waits
+// up to 5 s for its acknowledgement: one attempt. The agent's outbox calls it, and retries
+// (ADR-0015). The message ID makes a retry of a publish whose acknowledgement was lost a
+// duplicate that JetStream stores once, within its duplicate window.
 func (n *NATS) Report(ctx context.Context, s reconcile.Status) error {
 	b, err := json.Marshal(s)
 	if err != nil {
@@ -172,8 +175,13 @@ func (n *NATS) Report(ctx context.Context, s reconcile.Status) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	_, err = n.js.Publish(ctx, StatusSubject(n.nodeID), b)
+	_, err = n.js.Publish(ctx, StatusSubject(n.nodeID), b, jetstream.WithMsgID(StatusMsgID(s)))
 	return err
+}
+
+// StatusMsgID identifies a status event for JetStream's deduplication: node, epoch, seq.
+func StatusMsgID(s reconcile.Status) string {
+	return fmt.Sprintf("%s-%s-%d", s.NodeID, s.Epoch, s.Seq)
 }
 
 // Heartbeat is the liveness message the operator builds EdgeNode objects from (ADR-0007).
@@ -185,6 +193,9 @@ type Heartbeat struct {
 	RolloutID string            `json:"rolloutId,omitempty"`
 	Labels    map[string]string `json:"labels"`
 	Time      time.Time         `json:"time"`
+	// Epoch and Seq: the transition the reported state comes from (ADR-0015).
+	Epoch string `json:"epoch"`
+	Seq   int64  `json:"seq"`
 }
 
 // Heartbeat publishes hb, fire-and-forget on core NATS: only the latest one matters, and a

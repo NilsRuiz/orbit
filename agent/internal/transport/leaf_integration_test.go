@@ -3,10 +3,12 @@ package transport
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -17,6 +19,7 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
+	"github.com/NilsRuiz/orbit/agent/internal/outbox"
 	"github.com/NilsRuiz/orbit/agent/internal/payload"
 	"github.com/NilsRuiz/orbit/agent/internal/reconcile"
 	"github.com/NilsRuiz/orbit/agent/internal/state"
@@ -235,14 +238,15 @@ func eventually(t *testing.T, timeout time.Duration, cond func() bool) bool {
 // edge is the edge topology of the leaf tests: an agent connected to its local leaf node,
 // which reaches the hub's JetStream through a linkProxy.
 type edge struct {
-	t    *testing.T
-	ctx  context.Context
-	link *linkProxy
-	hub  *server.Server
-	kv   jetstream.KeyValue
-	js   jetstream.JetStream // straight to the hub, never through the link
-	nc   *NATS
-	rec  *reconcile.Reconciler
+	t      *testing.T
+	ctx    context.Context
+	link   *linkProxy
+	hub    *server.Server
+	kv     jetstream.KeyValue
+	status jetstream.Stream    // ORBIT_STATUS, on the hub
+	js     jetstream.JetStream // straight to the hub, never through the link
+	nc     *NATS
+	rec    *reconcile.Reconciler
 
 	watchClosed atomic.Bool
 }
@@ -278,7 +282,7 @@ func newEdge(t *testing.T) *edge {
 		t.Fatal("leaf node never connected to the hub")
 	}
 
-	kv, _ := hubSetup(t, hub.ClientURL())
+	kv, statusStream := hubSetup(t, hub.ClientURL())
 	hc, err := nats.Connect(hub.ClientURL())
 	if err != nil {
 		t.Fatal(err)
@@ -306,16 +310,24 @@ func newEdge(t *testing.T) *edge {
 		t.Fatal(err)
 	}
 	sim := payload.Sim{}
+	// As in cmd/orbit-agent: statuses go through the persisted outbox (ADR-0015).
+	statuses, err := outbox.Open(t.TempDir(), nc, log)
+	if err != nil {
+		t.Fatal(err)
+	}
 	rec := reconcile.New(reconcile.Config{NodeID: edgeNode, VerifyTimeout: 5 * time.Second, VerifyInterval: 50 * time.Millisecond},
-		st, store, sim, sim, nc, log)
+		st, store, sim, sim, statuses, log)
 
 	ctx, cancel := context.WithCancel(context.Background())
+	outboxDone := make(chan struct{})
+	go func() { defer close(outboxDone); statuses.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-outboxDone })
 	desired, err := nc.WatchDesired(ctx)
 	if err != nil {
 		cancel()
 		t.Fatal(err)
 	}
-	e := &edge{t: t, ctx: ctx, link: link, hub: hub, kv: kv, js: js, nc: nc, rec: rec}
+	e := &edge{t: t, ctx: ctx, link: link, hub: hub, kv: kv, status: statusStream, js: js, nc: nc, rec: rec}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -460,4 +472,69 @@ func TestConvergenceWhenFirstMessageAfterResetIsLost(t *testing.T) {
 	}
 	took := e.converges("1.2.0", convergenceBound, "the stale connection's close")
 	t.Logf("converged %s after the stale connection's close, with no new put", took.Round(100*time.Millisecond))
+}
+
+// statuses returns the status events the hub stored for version v, in stream order.
+func (e *edge) statuses(v string) []reconcile.Status {
+	e.t.Helper()
+	cons, err := e.status.OrderedConsumer(e.ctx, jetstream.OrderedConsumerConfig{})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var out []reconcile.Status
+	for {
+		msg, err := cons.Next(jetstream.FetchMaxWait(500 * time.Millisecond))
+		if err != nil {
+			return out // no more messages
+		}
+		var st reconcile.Status
+		if err := json.Unmarshal(msg.Data(), &st); err != nil {
+			e.t.Fatal(err)
+		}
+		if st.Target == v || st.Current == v {
+			out = append(out, st)
+		}
+	}
+}
+
+func phasesOf(sts []reconcile.Status) []state.Phase {
+	out := make([]state.Phase, len(sts))
+	for i, st := range sts {
+		out[i] = st.Phase
+	}
+	return out
+}
+
+// TestStatusesSurviveASilentLinkDeclaredStale (#159, #161, ADR-0015): the desired state
+// reaches the agent, then the link to the hub goes silent while the agent applies and
+// verifies it. Its transitions must not wait for the hub's acknowledgements (#159), and
+// once that silent connection is declared stale and dropped, the statuses must still
+// reach the hub, in order, without a new transition (#161).
+func TestStatusesSurviveASilentLinkDeclaredStale(t *testing.T) {
+	e := newEdge(t)
+	e.put("1.1.0")
+	e.converges("1.1.0", 10*time.Second, "the put, link up")
+
+	e.link.silence()
+	e.put("1.2.0")
+	e.link.resume(toLeaf) // the desired state gets through; the agent's statuses do not
+	took := e.converges("1.2.0", convergenceBound, "the desired state's arrival")
+	if took > 3*time.Second {
+		t.Errorf("the agent took %s to apply and verify with the hub's acknowledgements missing: its transitions waited for them (#159)", took.Round(100*time.Millisecond))
+	}
+
+	e.link.drop() // declared stale: what the link held is lost, the leaf reconnects
+	want := []state.Phase{state.PhaseApplying, state.PhaseVerifying, state.PhaseIdle}
+	var got []reconcile.Status
+	if !eventually(t, 30*time.Second, func() bool {
+		got = e.statuses("1.2.0")
+		return slices.Equal(phasesOf(got), want)
+	}) {
+		t.Fatalf("statuses stored for 1.2.0 = %v, want %v (#161)", phasesOf(got), want)
+	}
+	for i := 1; i < len(got); i++ {
+		if got[i].Epoch != got[0].Epoch || got[i].Seq != got[i-1].Seq+1 {
+			t.Errorf("statuses not numbered in order: %+v", got)
+		}
+	}
 }

@@ -39,9 +39,14 @@ type Source interface {
 	InFlightSince() time.Time
 }
 
+// Queue is the status outbox, for its length.
+type Queue interface{ Len() int }
+
 // Server holds the agent's liveness signals and serves the endpoints.
 type Server struct {
-	Source         Source
+	Source Source
+	// Outbox, if set, exports the statuses waiting for the hub.
+	Outbox         Queue
 	HeartbeatEvery time.Duration
 	VerifyTimeout  time.Duration
 	// Now is the clock; time.Now by default.
@@ -98,7 +103,7 @@ func (s *Server) Ready() error {
 func (s *Server) Handler() http.Handler {
 	reg := prometheus.NewRegistry()
 	reg.MustRegister(collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
-		&collector{src: s.Source})
+		&collector{src: s.Source, outbox: s.Outbox})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", check(s.Live))
 	mux.HandleFunc("GET /readyz", check(s.Ready))
@@ -145,17 +150,25 @@ var (
 		"Rollbacks made by this agent process (dead man's switch, failed apply, interrupted transition).", nil, nil)
 	versionDesc = prometheus.NewDesc("orbit_agent_version_info",
 		"Always 1: the running version, and the version being applied (empty when idle).", []string{"current", "target"}, nil)
+	outboxDesc = prometheus.NewDesc("orbit_agent_status_outbox",
+		"Status events waiting for the hub's acknowledgement (ADR-0015): above 0 while the link is down or slow.", nil, nil)
 )
 
 var phases = []state.Phase{state.PhaseIdle, state.PhaseApplying, state.PhaseVerifying, state.PhaseRolledBack}
 
 // collector reads the reconciler at scrape time.
-type collector struct{ src Source }
+type collector struct {
+	src    Source
+	outbox Queue
+}
 
 func (c *collector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- phaseDesc
 	ch <- rollbacksDesc
 	ch <- versionDesc
+	if c.outbox != nil {
+		ch <- outboxDesc
+	}
 }
 
 func (c *collector) Collect(ch chan<- prometheus.Metric) {
@@ -169,4 +182,7 @@ func (c *collector) Collect(ch chan<- prometheus.Metric) {
 	}
 	ch <- prometheus.MustNewConstMetric(rollbacksDesc, prometheus.CounterValue, float64(c.src.Rollbacks()))
 	ch <- prometheus.MustNewConstMetric(versionDesc, prometheus.GaugeValue, 1, st.Current, st.Pending)
+	if c.outbox != nil {
+		ch <- prometheus.MustNewConstMetric(outboxDesc, prometheus.GaugeValue, float64(c.outbox.Len()))
+	}
 }

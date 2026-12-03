@@ -271,3 +271,29 @@ func TestReconcile_InFlightSinceCoversTheCallOnly(t *testing.T) {
 		t.Fatalf("InFlightSince() = %v after the call, want zero", r.InFlightSince())
 	}
 }
+
+// Each transition takes the next sequence of the state's epoch, persisted with the state,
+// and its status carries both: the hub orders the agent's messages by them (ADR-0015).
+func TestReconcile_StatusesAreNumbered(t *testing.T) {
+	a := &fakeApplier{}
+	store := &memStore{}
+	rep := &memReporter{}
+	cfg := Config{NodeID: "sat-test", VerifyTimeout: 50 * time.Millisecond, VerifyInterval: 5 * time.Millisecond}
+	r := New(cfg, state.State{Current: "1.0.0", Phase: state.PhaseIdle, Epoch: "e1", Seq: 4}, store, a, fakeHealth{}, rep,
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	if err := r.Reconcile(context.Background(), Desired{Version: "1.1.0"}); err != nil {
+		t.Fatal(err)
+	}
+	for i, s := range rep.statuses {
+		if s.Epoch != "e1" || s.Seq != int64(5+i) {
+			t.Errorf("status %d (%s): epoch %q seq %d, want e1 and %d", i, s.Phase, s.Epoch, s.Seq, 5+i)
+		}
+	}
+	if st := r.State(); st.Seq != 7 || st.Epoch != "e1" {
+		t.Errorf("state = %+v, want seq 7 in epoch e1", st)
+	}
+	if last := store.saved[len(store.saved)-1]; last.Seq != 7 {
+		t.Errorf("last saved state = %+v, want seq 7 persisted", last)
+	}
+}

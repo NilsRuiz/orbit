@@ -74,6 +74,7 @@ restarting the agent would not bring the link back.
 | `orbit_agent_phase` | `phase` | 1 for the current phase (`idle`, `applying`, `verifying`, `rolled-back`), 0 for the others |
 | `orbit_agent_rollbacks_total` | — | Rollbacks by this process: dead man's switch, failed apply, interrupted transition at boot |
 | `orbit_agent_version_info` | `current`, `target` | Always 1: the running version, and the one being applied (empty when idle) |
+| `orbit_agent_status_outbox` | | Status events waiting for the hub's acknowledgement: above 0 while the link is down or slow |
 
 Plus the Go runtime's and the process's metrics (`go_*`, `process_*`).
 
@@ -165,7 +166,9 @@ written by the operator's Rollout controller (or `make desired` locally).
   "phase": "idle",
   "rolloutId": "r-42",
   "labels": {"orbit.io/constellation": "alpha"},
-  "time": "2026-11-25T10:00:00Z"
+  "time": "2026-11-25T10:00:00Z",
+  "epoch": "9f2c41d07ab3e815",
+  "seq": 12
 }
 ```
 
@@ -174,9 +177,24 @@ written by the operator's Rollout controller (or `make desired` locally).
 - `labels`: always an object, `{}` when none are configured.
 - `time`: agent clock, informative only. The operator uses its own reception time for
   `lastSeen`, because a node's clock may drift.
+- `epoch`, `seq` ([ADR-0015](../docs/adr/0015-agent-status-outbox-and-sequence.md)): the
+  transition the reported state comes from. `seq` grows by one at each transition and is
+  persisted with the A/B state; `epoch` is random, created with the state file (a
+  reinstalled node gets a new one). The operator applies a message only if it is not
+  older than the last one applied: a status sent late cannot move a node back.
 
 **Status**: `orbit.edge.<node>.status`, stream `ORBIT_STATUS`, one event per state
-transition (`reconcile.Status`).
+transition (`reconcile.Status`): `nodeId`, `phase`, `current`, `target`, `rolloutId`,
+`message` (the reason, e.g. why a version was rolled back), `time`, `epoch`, `seq`.
+
+- **Outbox** (`internal/outbox`, ADR-0015): a transition queues its status in
+  `<ORBIT_STATE_DIR>/outbox.json` and goes on; a sender publishes the queue in order,
+  each attempt waiting 5 s for the hub's acknowledgement, retrying with backoff (1 s to
+  30 s). A result reached out of range reaches the hub once back in range; a slow link
+  never holds a transition. Bounded to 64: the oldest are dropped first.
+- **Deduplication**: the JetStream message ID is `<node>-<epoch>-<seq>`; a retry of a
+  publish whose acknowledgement was lost is stored once (within JetStream's 2 min
+  duplicate window; after it, the operator's order check makes a copy harmless).
 
 ## Logs
 
@@ -186,12 +204,15 @@ JSON on stdout (`log/slog`). NATS connection events worth alerting on:
 |---|---|---|
 | `nats disconnected` / `nats reconnected` | warn / info | Agent ↔ local leaf connection (not the space link) |
 | `nats async error` | warn | Error reported asynchronously by nats.go, with `err`, plus `subject` and `dropped` when it concerns a subscription: slow consumer, permission violation, inactive JetStream consumer |
+| `statuses waiting for the hub, still retrying` | warn | A status has waited a minute for the hub, once per stuck status: expected out of range, with `count`, `seq`, `phase`, `err` |
+| `status delivered late` | info | That status reached the hub, after `waited` |
+| `status outbox full, dropping the oldest` | warn | More than 64 statuses waiting: the oldest are lost (the heartbeats still carry the current state) |
 
 ## Known gaps (good next tasks)
 
-- [ ] **Status store-and-forward**: today a status published while the hub link is down is
-      lost (heartbeats re-sync the current version). Fix: enable JetStream on the leaf node
-      with its own domain and *source* a local status stream into the hub's `ORBIT_STATUS`.
+- [x] **Status store-and-forward** (#161, #159): the status outbox
+      ([ADR-0015](../docs/adr/0015-agent-status-outbox-and-sequence.md)), rather than
+      JetStream on the leaf node. Covered by `TestStatusesSurviveASilentLinkDeclaredStale`.
 - [x] **K3s payload driver** (#86): set the local Flux `OCIRepository` tag, check that the
       revision is applied and the Deployment rolled out
       ([ADR-0009](../docs/adr/0009-payload-driver-flux-oci.md)).

@@ -29,7 +29,7 @@ func TestHeartbeatPayload(t *testing.T) {
 
 	before := time.Now().UTC().Add(-time.Second)
 	labels := map[string]string{"orbit.io/constellation": "alpha"}
-	if err := n.Heartbeat(Heartbeat{Current: "1.2.0", Phase: "verifying", RolloutID: "r-1", Labels: labels}); err != nil {
+	if err := n.Heartbeat(Heartbeat{Current: "1.2.0", Phase: "verifying", RolloutID: "r-1", Labels: labels, Epoch: "e1", Seq: 12}); err != nil {
 		t.Fatal(err)
 	}
 	msg, err := sub.NextMsg(2 * time.Second)
@@ -45,11 +45,14 @@ func TestHeartbeatPayload(t *testing.T) {
 		RolloutID string            `json:"rolloutId"`
 		Labels    map[string]string `json:"labels"`
 		Time      time.Time         `json:"time"`
+		Epoch     string            `json:"epoch"`
+		Seq       int64             `json:"seq"`
 	}
 	if err := json.Unmarshal(msg.Data, &got); err != nil {
 		t.Fatalf("payload is not the expected JSON: %v (%s)", err, msg.Data)
 	}
-	if got.NodeID != "sat-1" || got.Current != "1.2.0" || got.Phase != "verifying" || got.RolloutID != "r-1" {
+	if got.NodeID != "sat-1" || got.Current != "1.2.0" || got.Phase != "verifying" || got.RolloutID != "r-1" ||
+		got.Epoch != "e1" || got.Seq != 12 {
 		t.Errorf("payload = %+v", got)
 	}
 	if !maps.Equal(got.Labels, labels) {

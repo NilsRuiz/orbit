@@ -61,6 +61,9 @@ type Status struct {
 	RolloutID string      `json:"rolloutId,omitempty"`
 	Message   string      `json:"message,omitempty"`
 	Time      time.Time   `json:"time"`
+	// Epoch and Seq order this status among the agent's messages (ADR-0015).
+	Epoch string `json:"epoch"`
+	Seq   int64  `json:"seq"`
 }
 
 // Reporter sends status updates (best effort; delivery guarantees belong to the transport).
@@ -240,6 +243,7 @@ func (r *Reconciler) rollback(ctx context.Context, reason string) error {
 // transition persists the new phase *before* reporting, so the disk is the source of truth.
 func (r *Reconciler) transition(ctx context.Context, p state.Phase, msg string) error {
 	r.st.Phase = p
+	r.st.Seq++
 	if err := r.store.Save(r.st); err != nil {
 		return fmt.Errorf("persist state: %w", err)
 	}
@@ -253,9 +257,12 @@ func (r *Reconciler) transition(ctx context.Context, p state.Phase, msg string) 
 		RolloutID: r.st.RolloutID,
 		Message:   msg,
 		Time:      time.Now().UTC(),
+		Epoch:     r.st.Epoch,
+		Seq:       r.st.Seq,
 	}
+	// The reporter queues it (internal/outbox): a transition never waits for the link.
 	if err := r.reporter.Report(ctx, s); err != nil {
-		r.log.Warn("status report failed (will be visible on next report)", "err", err)
+		r.log.Warn("status not queued, the hub will only see the next heartbeat", "err", err, "seq", s.Seq)
 	}
 	r.log.Info("transition", "phase", p, "current", r.st.Current, "message", msg)
 	return nil
