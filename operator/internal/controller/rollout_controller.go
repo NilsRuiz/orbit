@@ -172,7 +172,7 @@ func (x *rolloutRun) reconcile(ctx context.Context) (ctrl.Result, error) {
 		}
 
 		started := startedNodes(plan, cur)
-		gate, nextDeadline := x.evaluate(started, nodes)
+		gate, wakeAt := x.evaluate(started, nodes)
 
 		if gate.Decision == rollout.Halt {
 			// Halting is allowed even when paused: safety comes before a manual hold.
@@ -188,10 +188,10 @@ func (x *rolloutRun) reconcile(ctx context.Context) (ctrl.Result, error) {
 
 		if gate.Decision == rollout.Wait {
 			x.progressing(fleetv1alpha1.ReasonProgressing, fmt.Sprintf("wave %d: waiting for %d nodes in progress, %d pending", cur, gate.InProgress, gate.Pending))
-			if nextDeadline.IsZero() {
+			if wakeAt.IsZero() {
 				return ctrl.Result{}, nil // only pending nodes: their EdgeNode changes wake us
 			}
-			return ctrl.Result{RequeueAfter: max(nextDeadline.Sub(x.now), time.Second)}, nil
+			return ctrl.Result{RequeueAfter: max(wakeAt.Sub(x.now), time.Second)}, nil
 		}
 
 		// Promote.
@@ -263,8 +263,14 @@ func startedNodes(plan [][]string, cur int) []string {
 	return out
 }
 
-// evaluate classifies the started nodes and applies the gate. It also returns the
-// earliest deadline of the nodes still in progress (zero if none), to requeue for it.
+// silentRecheck is how often a rollout looks again at a node silent since it acknowledged
+// the run, past its deadline: the longest a stored lastSeen may lag (the ingester's write
+// budget), or the gate timeout if shorter.
+const silentRecheck = time.Minute
+
+// evaluate classifies the started nodes and applies the gate. It also returns when to look
+// again (zero if nothing to wait for): the earliest deadline of the nodes still in
+// progress, or a recheck of the nodes silent since they acknowledged.
 func (x *rolloutRun) evaluate(started []string, nodes map[string]*fleetv1alpha1.EdgeNode) (rollout.Gate, time.Time) {
 	results := make([]rollout.Result, 0, len(started))
 	var next time.Time
@@ -281,12 +287,21 @@ func (x *rolloutRun) evaluate(started []string, nodes map[string]*fleetv1alpha1.
 			if st.RolloutIDSince != nil && st.RolloutID == x.st.RolloutID {
 				starts = append(starts, st.RolloutIDSince.Time) // acknowledged this run
 			}
-			deadline := rollout.Deadline(x.ro.Spec.HealthGate.Timeout.Duration, starts...)
-			switch {
-			case !x.now.Before(deadline):
-				res = rollout.AtDeadline(st, x.st.RolloutID)
-			case next.IsZero() || deadline.Before(next):
-				next = deadline
+			timeout := x.ro.Spec.HealthGate.Timeout.Duration
+			deadline := rollout.Deadline(timeout, starts...)
+			wake := deadline
+			if !x.now.Before(deadline) {
+				res = rollout.AtDeadline(st, x.st.RolloutID, deadline)
+				wake = time.Time{}
+				if res == rollout.Pending && st.RolloutID == x.st.RolloutID {
+					// Silent since it acknowledged (ADR-0014): only a fresh lastSeen can make
+					// it Stuck, and lastSeen alone is not a relevant EdgeNode change (it would
+					// wake every rollout at every contact). Look again later.
+					wake = x.now.Add(min(silentRecheck, timeout))
+				}
+			}
+			if !wake.IsZero() && (next.IsZero() || wake.Before(next)) {
+				next = wake
 			}
 		}
 		x.record(n, st, res)

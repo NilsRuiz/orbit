@@ -72,21 +72,28 @@ func startKV(t *testing.T) jetstream.KeyValue {
 
 // simAgents plays the agents: each desired state written to the bucket moves the node's
 // EdgeNode status as the real agent and ingester would. badVersion rolls back. An
-// offline node ignores the bucket until it comes back, then applies the latest value.
+// offline node ignores the bucket until it comes back, then applies the latest value. A
+// node on hangVersion keeps sending heartbeats (its lastSeen moves), as a real agent does
+// from a loop separate from its update. A node marked leaveAfterAck acknowledges its next
+// run (verifying), then goes out of range at once, before it can report a result.
 type simAgents struct {
-	t       *testing.T
-	mu      sync.Mutex
-	offline map[string]bool
-	latest  map[string]desired.Value
+	t             *testing.T
+	ctx           context.Context
+	mu            sync.Mutex
+	offline       map[string]bool
+	leaveAfterAck map[string]bool
+	latest        map[string]desired.Value
+	wg            sync.WaitGroup
 }
 
 func startSimAgents(t *testing.T, kv jetstream.KeyValue, offline ...string) *simAgents {
 	t.Helper()
-	sim := &simAgents{t: t, offline: map[string]bool{}, latest: map[string]desired.Value{}}
+	ctx, cancel := context.WithCancel(context.Background())
+	sim := &simAgents{t: t, ctx: ctx, offline: map[string]bool{}, leaveAfterAck: map[string]bool{},
+		latest: map[string]desired.Value{}}
 	for _, n := range offline {
 		sim.offline[n] = true
 	}
-	ctx, cancel := context.WithCancel(context.Background())
 	w, err := kv.WatchAll(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -110,11 +117,48 @@ func startSimAgents(t *testing.T, kv jetstream.KeyValue, offline ...string) *sim
 			}
 		}
 	})
-	t.Cleanup(func() { cancel(); _ = w.Stop(); wg.Wait() })
+	t.Cleanup(func() { cancel(); _ = w.Stop(); wg.Wait(); sim.wg.Wait() })
 	return sim
 }
 
+// heartbeats moves node's lastSeen every 200 ms while it is in range and its latest
+// desired version is still v: a hung update whose agent keeps talking.
+func (s *simAgents) heartbeats(node, v string) {
+	s.wg.Go(func() {
+		tick := time.NewTicker(200 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-s.ctx.Done():
+				return
+			case <-tick.C:
+			}
+			s.mu.Lock()
+			still := !s.offline[node] && s.latest[node].Version == v
+			s.mu.Unlock()
+			if !still {
+				return
+			}
+			_ = retry.RetryOnConflict(retry.DefaultRetry, func() error {
+				en := &fleetv1alpha1.EdgeNode{}
+				if err := k8s.Get(s.ctx, client.ObjectKey{Name: node}, en); err != nil {
+					return err
+				}
+				en.Status.LastSeen = &metav1.Time{Time: time.Now()}
+				return k8s.Status().Update(s.ctx, en)
+			})
+		}
+	})
+}
+
 func (s *simAgents) apply(node string, v desired.Value) {
+	s.mu.Lock()
+	leave := s.leaveAfterAck[node]
+	if leave {
+		s.leaveAfterAck[node] = false
+		s.offline[node] = true
+	}
+	s.mu.Unlock()
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		en := &fleetv1alpha1.EdgeNode{}
 		if err := k8s.Get(context.Background(), client.ObjectKey{Name: node}, en); err != nil {
@@ -126,10 +170,12 @@ func (s *simAgents) apply(node string, v desired.Value) {
 			en.Status.RolloutIDSince = &metav1.Time{Time: time.Now()}
 		}
 		en.Status.RolloutID = v.RolloutID
-		switch v.Version {
-		case badVersion:
+		switch {
+		case leave:
+			en.Status.Phase = "verifying" // its last word before leaving range
+		case v.Version == badVersion:
 			en.Status.Phase = "rolled-back" // dead man's switch: current is unchanged
-		case hangVersion:
+		case v.Version == hangVersion:
 			en.Status.Phase = "applying"
 		default:
 			en.Status.Phase, en.Status.CurrentVersion = "idle", v.Version
@@ -138,6 +184,9 @@ func (s *simAgents) apply(node string, v desired.Value) {
 	})
 	if err != nil {
 		s.t.Errorf("sim agent %s: %v", node, err)
+	}
+	if v.Version == hangVersion && !leave {
+		s.heartbeats(node, v.Version)
 	}
 }
 
@@ -577,6 +626,33 @@ func TestRolloutShortCutAfterTheTimeout(t *testing.T) {
 	}
 	// It does hang: stuck once its own timeout has passed.
 	waitRollout(t, "shortcut", "Halted", phaseIs(fleetv1alpha1.RolloutHalted))
+}
+
+// TestRolloutNodeSilentWhileVerifyingIsNotStuck replays chaos experiment E4 (#157,
+// docs/postmortems/2026-12-03-cut-while-verifying.md): the canary acknowledges a good
+// release, then leaves range while it verifies. Past the gate timeout it is silent, not
+// stuck (ADR-0014): the rollout must wait for it, not halt and revert it. Back in range on
+// the target, it succeeds.
+func TestRolloutNodeSilentWhileVerifyingIsNotStuck(t *testing.T) {
+	kv := startKV(t)
+	startRolloutManager(t, kv)
+	key := strings.TrimPrefix(testLabel(t), "orbit.io/")
+	names := []string{key + "-1", key + "-2"}
+	canary := rollout.PlanWaves(names, []int32{50, 100}, "leaves")[0][0]
+	sim := startSimAgents(t, kv)
+	sim.mu.Lock()
+	sim.leaveAfterAck[canary] = true
+	sim.mu.Unlock()
+	fleet, _ := fleetWithNodes(t, 2)
+	createRollout(t, "leaves", fleet, "1.1.0", []int32{50, 100}, false)
+
+	time.Sleep(5 * time.Second) // 2.5 × the gate timeout (2 s), the canary silent
+	s := rolloutStatus(t, "leaves")
+	if s.Phase != fleetv1alpha1.RolloutProgressing || s.Pending != 1 || s.Failed != 0 {
+		t.Fatalf("canary silent since it acknowledged: status = %+v, want Progressing, 1 pending, 0 failed", s)
+	}
+	sim.resume(canary) // back in range: healthy on the target
+	waitRollout(t, "leaves", "Succeeded", phaseIs(fleetv1alpha1.RolloutSucceeded))
 }
 
 func nodeUpdates(m *metrics.Metrics, outcome string) float64 {

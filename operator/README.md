@@ -118,9 +118,16 @@ resume anywhere. The status keeps where the run is: `currentWave`, `waveStartTim
   hours, or after a short link cut that never made it Unreachable, gets the full timeout
   from when it starts applying.
   - At its deadline, a node is `Stuck`, and counts as failed, only if it acknowledged the
-    run.
-  - Otherwise it never received the desired state, so it is `Pending`: it left range
-    before being marked Unreachable, which takes 2 × `contactInterval`.
+    run **and the hub heard from it at or after the deadline** (`status.lastSeen`): it
+    runs, and does not converge ([ADR-0014](../docs/adr/0014-silence-is-not-a-stuck-update.md)).
+    A hung agent keeps sending heartbeats from a separate loop: it is `Stuck` up to a
+    minute after its deadline (`lastSeen` is written at most a minute late).
+  - A node that never acknowledged has not received the desired state, and one silent
+    since it acknowledged left range while applying or verifying (or died): both are
+    `Pending`, their outcome unknown, and the next heartbeat decides. Being out of range is
+    only known after 2 × `contactInterval`, far longer than the gate timeout.
+  - While such a silent node is pending, the rollout looks at it again every
+    `min(1 min, gate timeout)`: a `lastSeen` change alone does not wake it.
 - **Halt** reverts the current wave only: earlier waves passed their gate. A run never
   re-writes a node it reverted.
 - **The last wave** does not complete while some nodes are pending (out of range). The
@@ -178,7 +185,7 @@ authentication by default).
 | Metric | Labels | Meaning |
 |---|---|---|
 | `orbit_status_messages_total` | `result`: `ok`, `invalid`, `retry` | Status messages handled. `invalid`: rejected for good (no metadata, bad JSON, payload naming another node). `retry`: not applied now, redelivered (e.g. API server unavailable) |
-| `orbit_node_updates_total` | `result`: `succeeded`, `rolled_back`, `stuck` | How a node's update ended, once per node and rollout run. Only nodes that adopted the run count: a node already on the target was not updated. `rolled_back` is the safety net working; `stuck` (acknowledged, neither converged nor rolled back within the gate timeout) is a bricked update |
+| `orbit_node_updates_total` | `result`: `succeeded`, `rolled_back`, `stuck` | How a node's update ended, once per node and rollout run. Only nodes that adopted the run count: a node already on the target was not updated. `rolled_back` is the safety net working; `stuck` (acknowledged, heard from after the gate timeout, neither converged nor rolled back) is a bricked update |
 | `orbit_desired_delivery_seconds` | — | From a desired state written for a reachable node (the later of its wave's start and its return in range) to the agent acknowledging the run. Buckets include 30 s, the delivery SLO's threshold |
 
 Counting each outcome once: the operator remembers which nodes of the current run it

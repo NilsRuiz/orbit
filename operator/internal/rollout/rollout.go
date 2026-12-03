@@ -74,9 +74,9 @@ const (
 	// Pending: unreachable (out of range) and not known to have succeeded or failed.
 	// Not a failure.
 	Pending Result = "Pending"
-	// Stuck: InProgress past its Deadline, though it acknowledged this run
-	// (AtDeadline). Counts as failed. The controller assigns it; Classify does not know
-	// the time.
+	// Stuck: InProgress past its Deadline, though it acknowledged this run and was heard
+	// from since the deadline (AtDeadline). Counts as failed. The controller assigns it;
+	// Classify does not know the time.
 	Stuck Result = "Stuck"
 )
 
@@ -95,14 +95,20 @@ func Deadline(timeout time.Duration, starts ...time.Time) time.Time {
 	return latest.Add(timeout)
 }
 
-// AtDeadline tells what an InProgress node past its Deadline is. Stuck if it
-// acknowledged this run: the agent adopts the rolloutId as soon as it starts applying, so
-// it received the version and does not converge. Otherwise it never received the desired
-// state: it left range before being marked Unreachable, which takes 2 × contactInterval,
-// so it is Pending rather than failing. No clock involved: lastSeen is written at most
-// once a minute and at second precision, too coarse to tell.
-func AtDeadline(s fleetv1alpha1.EdgeNodeStatus, rolloutID string) Result {
-	if s.RolloutID == rolloutID {
+// AtDeadline tells what an InProgress node past its deadline is (ADR-0014). Stuck only if
+// it acknowledged this run (the agent adopts the rolloutId as soon as it starts applying)
+// and the hub heard from it at or after the deadline: it runs, and does not converge.
+// Otherwise it is Pending, its outcome unknown:
+//   - it never acknowledged: it left range before receiving the desired state;
+//   - it acknowledged, then went silent: it left range while applying or verifying (or
+//     died). Its next heartbeat decides; until then, being out of range is not failing.
+//
+// Being out of range is only known after 2 × contactInterval, far longer than the gate
+// timeout: silence is the only signal in between. lastSeen is written at most a minute
+// late (edgenode.ShouldWriteLastSeen), so a node that hangs while it keeps sending
+// heartbeats is Stuck up to a minute after its deadline.
+func AtDeadline(s fleetv1alpha1.EdgeNodeStatus, rolloutID string, deadline time.Time) Result {
+	if s.RolloutID == rolloutID && s.LastSeen != nil && !s.LastSeen.Time.Before(deadline) {
 		return Stuck
 	}
 	return Pending
