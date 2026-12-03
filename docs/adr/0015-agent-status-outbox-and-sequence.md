@@ -1,6 +1,6 @@
 # ADR-0015: The agent keeps its statuses in an outbox; the hub orders them by agent sequence
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-12-03
 
 ## Context
