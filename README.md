@@ -76,7 +76,7 @@ Rollout flow:
 | [`gitops/`](gitops/) | Flux configuration for hub and edge clusters |
 | [`hack/`](hack/) | Local dev: docker-compose fleet, link-chaos scripts, k3d |
 | [`docs/adr/`](docs/adr/) | Architecture Decision Records |
-| [`docs/runbooks/`](docs/runbooks/), [`docs/postmortems/`](docs/postmortems/) | SRE docs |
+| [`docs/runbooks/`](docs/runbooks/), [`docs/postmortems/`](docs/postmortems/), [`docs/chaos/`](docs/chaos/) | SRE docs: runbooks, postmortems, chaos experiments |
 
 ## Quick start (local, free)
 
@@ -209,6 +209,7 @@ make dev-down
 - [x] **Phase 4** — SRE: SLOs (Sloth), alerting, Grafana dashboards
   ([watching the fleet](#watching-the-fleet))
 - [ ] **Phase 5** — Chaos: link cuts / latency / bandwidth, a written postmortem
+  ([experiments](docs/chaos/2026-12-link-chaos.md))
 - [ ] **Phase 6** — Second provider for edge nodes (Scaleway) behind the same module interface
 
 ## Contributing
