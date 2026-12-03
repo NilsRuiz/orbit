@@ -8,7 +8,7 @@ resources:
 images:
   - name: controller
     newName: ghcr.io/nilsruiz/orbit-operator
-    newTag: "0.3.0" # >= 0.3.0: the fleet's metrics (ADR-0011)
+    newTag: "0.4.0" # >= 0.4.0: orders agent messages by sequence, needed by agents >= 0.7.0 (ADR-0015)
 patches:
   - target:
       kind: Deployment
