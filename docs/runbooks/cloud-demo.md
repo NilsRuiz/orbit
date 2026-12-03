@@ -19,6 +19,7 @@ A full session takes about 3 hours. **Always end with [Teardown](#teardown).**
 | A GCP project linked to a billing account ([infra/terraform/README.md](../../infra/terraform/README.md), step 0), `gcloud auth login`, `gcloud auth application-default login`, `gcloud auth application-default set-quota-project <PROJECT_ID>` | Terraform uses the application default credentials; the Budgets API needs a quota project |
 | The bootstrap applied, `envs/dev/terraform.tfvars` filled ([infra/terraform/README.md](../../infra/terraform/README.md), steps 1 and 2) | state bucket, APIs, budget, CI identity |
 | NATS keys: `(cd agent && go run ./cmd/orbit-creds init)`, backed up | they sign every credential of the fleet ([ADR-0010](../adr/0010-nats-per-node-credentials.md)) |
+| Leaf CA: `(cd agent && go run ./cmd/orbit-creds tls-ca)`, backed up with the NATS keys; `leaf_ca_cert_file` in `terraform.tfvars` | the hub's leaf port is TLS: `bootstrap-hub.sh` issues the hub's certificate from it, the edge VMs trust its certificate ([ADR-0016](../adr/0016-edge-nodes-on-a-second-provider.md)) |
 
 `master_authorized_cidrs` takes your **IPv4** (`curl -4 https://ifconfig.me`): the GKE
 API endpoint is IPv4 only, an IPv6 address would lock you out. It may change with a

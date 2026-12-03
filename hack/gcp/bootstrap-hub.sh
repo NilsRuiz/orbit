@@ -27,6 +27,11 @@ if ! "$creds_bin" hub-config >/dev/null 2>&1; then
   echo "  (cd agent && go run ./cmd/orbit-creds init)" >&2
   exit 1
 fi
+if ! "$creds_bin" tls-ca-cert >/dev/null 2>&1; then
+  echo "No leaf CA found (ADR-0016). Create it once, next to the NATS keys, and back it up:" >&2
+  echo "  (cd agent && go run ./cmd/orbit-creds tls-ca)" >&2
+  exit 1
+fi
 
 log "kubeconfig for the hub"
 bash -c "$("${tf[@]}" output -raw hub_get_credentials)"
@@ -64,6 +69,18 @@ secret() {
 }
 secret nats nats-auth auth.conf hub-config
 secret operator-system orbit-operator-nats operator.creds operator
+
+# The hub's leaf certificate (ADR-0016), for the address the satellites dial. The hub is
+# recreated each session: issued once per cluster, like the other Secrets.
+if kubectl -n nats get secret nats-leaf-tls >/dev/null 2>&1; then
+  log "nats/nats-leaf-tls exists, kept"
+else
+  tmp=$(mktemp -d)
+  "$creds_bin" tls-hub -san "$leaf_ip" -out-cert "$tmp/cert" -out-key "$tmp/private"
+  kubectl -n nats create secret tls nats-leaf-tls --cert="$tmp/cert" --key="$tmp/private" >/dev/null
+  rm -rf "$tmp"
+  log "nats/nats-leaf-tls created for $leaf_ip"
+fi
 
 log "Flux: the single bootstrap apply"
 # The first pass creates the Flux CRDs; the sync objects need them registered.

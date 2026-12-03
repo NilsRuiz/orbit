@@ -19,6 +19,7 @@ x-leaf: &leaf
   command: ["-c", "/etc/nats/leaf.conf"]
   volumes:
     - ./nats/leaf.conf:/etc/nats/leaf.conf:ro
+    - ./.tls/leaf-ca.crt:/etc/nats-tls/ca.crt:ro # public: the compose leaf CA (leaf-tls.sh)
   depends_on: [hub]
   restart: unless-stopped
 
@@ -29,6 +30,8 @@ services:
     command: ["-c", "/etc/nats/hub.conf"]
     volumes:
       - ./nats/hub.conf:/etc/nats/hub.conf:ro
+      - ./.tls/hub-cert:/etc/nats-tls/hub-cert:ro # leaf-tls.sh, not in Git
+      - ./.tls/hub-private:/etc/nats-tls/hub-private:ro
       - hub-data:/data
     ports:
       - "4222:4222"   # clients

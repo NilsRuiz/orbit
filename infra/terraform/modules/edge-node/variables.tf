@@ -71,6 +71,16 @@ variable "hub_leaf_url" {
   type        = string
 }
 
+variable "leaf_ca_cert" {
+  description = "The leaf CA's certificate, PEM (orbit-creds tls-ca-cert): public. The node verifies the hub's TLS leaf port against it (ADR-0016). Empty: the node cannot join the hub."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.leaf_ca_cert == "" || strcontains(var.leaf_ca_cert, "-----BEGIN CERTIFICATE-----")
+    error_message = "leaf_ca_cert must be a PEM certificate (orbit-creds tls-ca-cert), or empty."
+  }
+}
+
 variable "gitops_repo" {
   description = "GitHub repository (owner/name) the VMs bootstrap Flux from. Public: fetched without credentials."
   type        = string

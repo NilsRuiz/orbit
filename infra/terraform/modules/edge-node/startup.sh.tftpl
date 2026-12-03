@@ -3,7 +3,8 @@
 # the same sequence as `make fleet-up` for a k3d satellite (gitops/README.md):
 #   1. k3s, pinned;
 #   2. the orbit-node ConfigMap: NODE_ID, NODE_LABELS, HUB_LEAF_URL;
-#   3. the nats-leaf-creds Secret, read from Secret Manager with the VM's own service account;
+#   3. the nats-leaf-creds Secret, read from Secret Manager with the VM's own service account,
+#      and the nats-leaf-ca ConfigMap, the leaf CA's public certificate (ADR-0016);
 #   4. the single bootstrap apply of gitops/clusters/edge/flux-system.
 # It runs at every boot (spot VMs are preempted and restarted) and every step is idempotent.
 # Logs: journalctl -u google-startup-scripts, or the serial console.
@@ -38,6 +39,8 @@ NODE_ID="${node_id}"
 NODE_LABELS="${node_labels}"
 HUB_LEAF_URL="${hub_leaf_url}"
 SECRET="${secret_name}" # projects/<number>/secrets/<id>
+# Public: the leaf CA's certificate, to verify the hub's TLS leaf port (ADR-0016).
+LEAF_CA_CERT='${leaf_ca_cert}'
 REPO="${gitops_repo}"
 REF="${gitops_ref}"
 K="k3s kubectl"
@@ -79,6 +82,17 @@ if ! $K -n nats get secret nats-leaf-creds >/dev/null 2>&1; then
   $K -n nats create secret generic nats-leaf-creds --from-file=node.creds="$creds" >/dev/null
   rm -f "$creds"
   log "nats-leaf-creds Secret created"
+fi
+# The leaf CA's certificate, at every boot: Terraform may have a newer one.
+if [ -z "$LEAF_CA_CERT" ]; then
+  log "no leaf CA certificate (Terraform leaf_ca_cert): the leaf cannot verify the hub, it will not connect"
+else
+  ca=$(mktemp)
+  printf '%s\n' "$LEAF_CA_CERT" >"$ca"
+  $K -n nats create configmap nats-leaf-ca --from-file=ca.crt="$ca" --dry-run=client -o yaml |
+    $K apply --server-side --force-conflicts -f - >/dev/null
+  rm -f "$ca"
+  log "nats-leaf-ca ConfigMap applied"
 fi
 
 # 4. Flux, from the public repository: the committed flux-system, applied once; Flux then

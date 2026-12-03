@@ -10,6 +10,7 @@ variables {
   k3s_version  = "v1.37.2+k3s1"
   hub_leaf_url = "nats-leaf://10.10.0.5:7422"
   gitops_repo  = "NilsRuiz/orbit"
+  leaf_ca_cert = "-----BEGIN CERTIFICATE-----\nMIIBtest\n-----END CERTIFICATE-----\n"
   nodes = {
     sat-1 = { labels = { "orbit.io/constellation" = "alpha" } }
     sat-2 = { labels = { "orbit.io/constellation" = "beta", "orbit.io/plane" = "2" } }
@@ -92,4 +93,22 @@ run "node_labels_must_be_orbit_io_labels" {
     nodes = { sat-1 = { labels = { "team" = "a" } } }
   }
   expect_failures = [var.nodes]
+}
+
+run "startup_script_gets_the_leaf_ca_certificate" {
+  command = apply
+
+  assert {
+    condition     = strcontains(google_compute_instance.node["sat-1"].metadata_startup_script, "LEAF_CA_CERT='-----BEGIN CERTIFICATE-----\nMIIBtest\n-----END CERTIFICATE-----'")
+    error_message = "The leaf CA's certificate must be rendered, trimmed, for the nats-leaf-ca ConfigMap (ADR-0016)."
+  }
+}
+
+run "leaf_ca_cert_must_be_a_certificate" {
+  command = plan
+
+  variables {
+    leaf_ca_cert = "not a certificate"
+  }
+  expect_failures = [var.leaf_ca_cert]
 }

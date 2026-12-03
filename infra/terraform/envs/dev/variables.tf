@@ -57,3 +57,9 @@ variable "gitops_ref" {
   type        = string
   default     = "main"
 }
+
+variable "leaf_ca_cert_file" {
+  description = "Path to the leaf CA's certificate, PEM, public (written by orbit-creds tls-ca next to the NATS keys, e.g. ~/.config/orbit/nats/leaf-ca.crt): the edge nodes verify the hub's TLS leaf port against it (ADR-0016). Empty: the nodes cannot join the hub (a warning, so that CI can still plan)."
+  type        = string
+  default     = ""
+}

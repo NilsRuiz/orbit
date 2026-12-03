@@ -37,6 +37,9 @@ spec:
         - op: add
           path: /volumeMounts/-
           value: { name: nats-creds, mountPath: /etc/nats-creds, readOnly: true }
+        - op: add
+          path: /volumeMounts/-
+          value: { name: nats-leaf-ca, mountPath: /etc/nats-leaf-ca, readOnly: true }
     config:
       # The hub refuses a second leaf connection with the same server name ("Duplicate
       # Remote LeafNode Connection"), and the default is the pod name, the same on every
@@ -55,11 +58,17 @@ spec:
               # The node's NATS user (ADR-0010): what this node may do on the hub. A
               # Secret created at bootstrap, like the orbit-node ConfigMap.
               credentials: /etc/nats-creds/node.creds
+              # The hub's leaf port is TLS (ADR-0016): verify its certificate against
+              # the leaf CA, public, from the nats-leaf-ca ConfigMap created at bootstrap.
+              tls:
+                ca_file: /etc/nats-leaf-ca/ca.crt
     podTemplate:
       patch:
         - op: add
           path: /spec/volumes/-
           value: { name: nats-creds, secret: { secretName: nats-leaf-creds } }
-    # No JetStream here: status events published while the link is down are lost, and the
-    # next heartbeat re-syncs the current version. Local JetStream with a status stream
-    # sourced into the hub is on the agent's roadmap (agent/README.md, store-and-forward).
+        - op: add
+          path: /spec/volumes/-
+          value: { name: nats-leaf-ca, configMap: { name: nats-leaf-ca } }
+    # No JetStream here: the agent keeps its status events in its own outbox while the
+    # link is down (ADR-0015, agent/README.md).

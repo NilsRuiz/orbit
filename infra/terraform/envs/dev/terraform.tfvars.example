@@ -6,6 +6,10 @@ github_repository = "my-github-user/orbit"
 # out. A dynamic IP changes: check it at the start of each session.
 # master_authorized_cidrs = ["203.0.113.10/32"]
 
+# The leaf CA's certificate (public), next to the NATS keys once the CA exists
+# ((cd agent && go run ./cmd/orbit-creds tls-ca), ADR-0016):
+leaf_ca_cert_file = "~/.config/orbit/nats/leaf-ca.crt"
+
 # edge_nodes = {
 #   sat-1 = {}
 #   sat-2 = {}

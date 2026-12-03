@@ -91,6 +91,11 @@ Measured on the k3d fleet (the leaf's own RTT to the hub, from its `/leafz`, pin
 - **After a Docker restart**, run `make fleet-up` again. Containers may get new IPs, and it
   refreshes the hub's leaf address on the satellites. Pods do not resolve Docker container
   names, so the address is an IP.
+- **Leaf TLS** ([ADR-0016](../../docs/adr/0016-edge-nodes-on-a-second-provider.md)): the
+  fleet's own leaf CA is kept with its NATS keys (`$FLEET_NATS_KEYS`). `up` issues the
+  hub's certificate for its node's address on the Docker network (the `nats-leaf-tls`
+  Secret, annotated with that address), again when the address changed, restarting the
+  hub's NATS; each satellite gets the CA's certificate (`nats-leaf-ca` ConfigMap).
 
 ## The hub for the docker compose fleet (phase 2): `make hub-up`
 

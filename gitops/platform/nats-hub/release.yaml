@@ -40,6 +40,13 @@ spec:
       leafnodes:
         enabled: true
         port: 7422
+        # TLS, required on every leaf connection (ADR-0016): satellites outside the VPC
+        # reach this port over the internet, and NATS serves one leaf port. The hub's
+        # certificate and key, from the offline leaf CA (orbit-creds tls-hub), are a
+        # Secret created at bootstrap (gitops/README.md), never in Git.
+        tls:
+          enabled: true
+          secretName: nats-leaf-tls
       monitor:
         enabled: true
       # Authentication (ADR-0010): the operator, the system account and the account JWTs,

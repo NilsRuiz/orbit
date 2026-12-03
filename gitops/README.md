@@ -80,6 +80,16 @@ by the hub.
 | `nats-auth` | hub, `nats` | `auth.conf` | `orbit-creds hub-config` (public JWTs) |
 | `orbit-operator-nats` | hub, `operator-system` | `operator.creds` | `orbit-creds operator -out …` |
 | `nats-leaf-creds` | each edge cluster, `nats` | `node.creds` | `orbit-creds node -node <id> -out …` |
+| `nats-leaf-tls` (type `kubernetes.io/tls`) | hub, `nats` | `tls.crt`, `tls.key` | `orbit-creds tls-hub -san <address the satellites dial> …` |
+
+**Leaf TLS** ([ADR-0016](../docs/adr/0016-edge-nodes-on-a-second-provider.md)): the hub's
+leaf port requires TLS; its certificate comes from the offline leaf CA (`orbit-creds
+tls-ca`, kept with the NATS keys) and covers the addresses the satellites dial. Each edge
+cluster verifies it against the CA's certificate, public, in a ConfigMap:
+
+| ConfigMap | Cluster, namespace | Key | From |
+|---|---|---|---|
+| `nats-leaf-ca` | each edge cluster, `nats` | `ca.crt` | `orbit-creds tls-ca-cert` |
 
 ```bash
 kubectl create namespace nats
