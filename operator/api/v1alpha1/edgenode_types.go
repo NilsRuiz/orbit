@@ -66,6 +66,16 @@ type EdgeNodeStatus struct {
 	// +optional
 	ObservedStatusSeq int64 `json:"observedStatusSeq,omitempty"`
 
+	// agentEpoch identifies the agent's state file: it changes when the node is
+	// reinstalled. Agent sequences are only compared within an epoch (ADR-0015).
+	// +optional
+	AgentEpoch string `json:"agentEpoch,omitempty"`
+
+	// observedAgentSeq is the agent sequence (one per state transition) of the last
+	// heartbeat or status event applied. An older one only counts as contact (ADR-0015).
+	// +optional
+	ObservedAgentSeq int64 `json:"observedAgentSeq,omitempty"`
+
 	// conditions represent the latest observations of the node.
 	// +listType=map
 	// +listMapKey=type

@@ -551,6 +551,80 @@ func TestHeartbeatOlderThanLastSeenKeepsTheNewerState(t *testing.T) {
 	}
 }
 
+// A status event the agent kept during a cut and sent late (ADR-0015) is stored after the
+// heartbeats that already reported a newer state: ordered by the agent's sequence, it
+// only counts as contact. Ordered by reception time, it would move the node back to
+// verifying, and, with ADR-0014, make it Stuck.
+func TestLateStatusOlderThanAppliedSeqKeepsTheNewerState(t *testing.T) {
+	h := startHub(t)
+	run(t, h, newClock(time.Now()))
+	name := nodeName(t, "sat")
+	registered(t, h, name, Heartbeat{Current: "1.1.0", Phase: "idle", RolloutID: "r-1", Epoch: "e1", Seq: 7})
+	seq := status(t, h, Status{NodeID: name, Phase: "verifying", Current: "1.0.0", Target: "1.1.0", RolloutID: "r-1", Epoch: "e1", Seq: 6})
+	waitConsumed(t, h)
+
+	en, _ := get(t, name)
+	if en.Status.Phase != "idle" || en.Status.CurrentVersion != "1.1.0" || en.Status.ObservedStatusSeq != int64(seq) || en.Status.ObservedAgentSeq != 7 {
+		t.Errorf("status = %+v, want idle on 1.1.0 kept, the event seen, agent seq 7", en.Status)
+	}
+}
+
+// A heartbeat sent before a transition but applied after the transition's status event
+// must not move the node back, whatever the reception times.
+func TestHeartbeatOlderThanAppliedSeqKeepsTheNewerState(t *testing.T) {
+	h := startHub(t)
+	run(t, h, newClock(time.Now()))
+	name := nodeName(t, "sat")
+	registered(t, h, name, Heartbeat{Current: "1.0.0", Phase: "idle", Epoch: "e1", Seq: 3})
+	seq := status(t, h, Status{NodeID: name, Phase: "rolled-back", Current: "1.0.0", RolloutID: "r-1", Message: "unhealthy", Epoch: "e1", Seq: 5})
+	eventually(t, "status applied", func() bool {
+		en, _ := get(t, name)
+		return en.Status.ObservedStatusSeq == int64(seq) && en.Status.Phase == "rolled-back"
+	})
+
+	heartbeat(t, h, name, Heartbeat{NodeID: name, Current: "1.0.0", Phase: "applying", RolloutID: "r-1", Epoch: "e1", Seq: 4})
+	barrier(t, h)
+
+	en, _ := get(t, name)
+	if en.Status.Phase != "rolled-back" || en.Status.ObservedAgentSeq != 5 {
+		t.Errorf("status = %+v, want rolled-back and agent seq 5 kept", en.Status)
+	}
+}
+
+// A reinstalled node starts a new epoch, its sequence from 1: its state applies, it is not
+// ignored for being "older" than the previous epoch's.
+func TestNewAgentEpochStartsOver(t *testing.T) {
+	h := startHub(t)
+	run(t, h, newClock(time.Now()))
+	name := nodeName(t, "sat")
+	registered(t, h, name, Heartbeat{Current: "1.3.0", Phase: "idle", Epoch: "old", Seq: 40})
+
+	heartbeat(t, h, name, Heartbeat{NodeID: name, Current: "1.0.0", Phase: "idle", Epoch: "new", Seq: 1})
+	eventually(t, "new epoch applied", func() bool {
+		en, _ := get(t, name)
+		return en.Status.AgentEpoch == "new" && en.Status.ObservedAgentSeq == 1 && en.Status.CurrentVersion == "1.0.0"
+	})
+}
+
+// A rollback the agent reported late still explains itself: its Event is emitted even
+// when a newer state was applied meanwhile.
+func TestLateRollbackStillEmitsItsEvent(t *testing.T) {
+	h := startHub(t)
+	_, rec := run(t, h, newClock(time.Now()))
+	name := nodeName(t, "sat")
+	registered(t, h, name, Heartbeat{Current: "1.0.0", Phase: "idle", Epoch: "e1", Seq: 9})
+	drainEvents(rec)
+	status(t, h, Status{NodeID: name, Phase: "rolled-back", Current: "1.0.0", Target: "6.6.6", RolloutID: "r-1", Message: "not healthy within 1m30s", Epoch: "e1", Seq: 8})
+	waitConsumed(t, h)
+
+	if evs := drainEvents(rec); !hasEvent(evs, "Warning RolledBack") {
+		t.Errorf("events = %v, want the late RolledBack", evs)
+	}
+	if en, _ := get(t, name); en.Status.Phase != "idle" {
+		t.Errorf("phase = %q, want idle kept", en.Status.Phase)
+	}
+}
+
 // TestFirstContactIsNotARestore covers a race found on the local fleet: the EdgeNode
 // controller can mark a just-registered node Unreachable (never seen) before the
 // ingester writes its first status. That first contact is not "back in contact".

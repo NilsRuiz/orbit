@@ -48,6 +48,10 @@ type Heartbeat struct {
 	RolloutID string            `json:"rolloutId,omitempty"`
 	Labels    map[string]string `json:"labels"`
 	Time      time.Time         `json:"time"`
+	// Epoch and Seq order the agent's messages (ADR-0015): Seq is the transition the
+	// reported state comes from. Zero for agents before ADR-0015.
+	Epoch string `json:"epoch,omitempty"`
+	Seq   int64  `json:"seq,omitempty"`
 }
 
 // Status is a status event, one per agent state transition (agent reconcile.Status).
@@ -59,6 +63,8 @@ type Status struct {
 	RolloutID string    `json:"rolloutId,omitempty"`
 	Message   string    `json:"message,omitempty"`
 	Time      time.Time `json:"time"`
+	Epoch     string    `json:"epoch,omitempty"` // as in Heartbeat
+	Seq       int64     `json:"seq,omitempty"`
 }
 
 // Ingester subscribes to agent messages and writes EdgeNodes. It is a manager Runnable
@@ -225,9 +231,11 @@ func (in *Ingester) applyHeartbeat(ctx context.Context, id string, hb Heartbeat,
 		}
 		next := en.Status.DeepCopy()
 		// Heartbeats and status events are applied concurrently: a heartbeat received
-		// before a status event can be applied after it. Older than the last contact, it
-		// only counts as contact, as applyStatus does for an old event.
-		if en.Status.LastSeen == nil || !seen.Before(en.Status.LastSeen.Time) {
+		// before a status event can be applied after it. Older than the state applied
+		// (by agent sequence, or for an agent without one, by reception), it only counts
+		// as contact, as applyStatus does for an old event.
+		byTime := en.Status.LastSeen == nil || !seen.Before(en.Status.LastSeen.Time)
+		if edgenode.NewerAgentState(en.Status, hb.Epoch, hb.Seq, byTime) {
 			if hb.Current != "" {
 				next.CurrentVersion = hb.Current
 			}
@@ -235,6 +243,7 @@ func (in *Ingester) applyHeartbeat(ctx context.Context, id string, hb Heartbeat,
 				next.Phase = hb.Phase
 			}
 			next.RolloutID = hb.RolloutID
+			setAgentSeq(next, hb.Epoch, hb.Seq)
 		}
 		return in.writeStatus(ctx, en, next, seen)
 	})
@@ -335,6 +344,13 @@ func (in *Ingester) writeStatus(ctx context.Context, en *fleetv1alpha1.EdgeNode,
 	return nil
 }
 
+// setAgentSeq records the agent sequence of the state just applied (ADR-0015).
+func setAgentSeq(s *fleetv1alpha1.EdgeNodeStatus, epoch string, seq int64) {
+	if seq > 0 {
+		s.AgentEpoch, s.ObservedAgentSeq = epoch, seq
+	}
+}
+
 func lastSeenOf(s *fleetv1alpha1.EdgeNodeStatus) time.Time {
 	if s.LastSeen == nil {
 		return time.Time{}
@@ -403,9 +419,11 @@ func (in *Ingester) applyStatus(ctx context.Context, id string, st Status, seq i
 		}
 		next := en.Status.DeepCopy()
 		next.ObservedStatusSeq = seq
-		// An event stored before the last contact is older than the state that contact
-		// reported (a replayed backlog after an outage): only record that it was seen.
-		fresh := en.Status.LastSeen == nil || stored.After(en.Status.LastSeen.Time)
+		// An event older than the state applied only records that it was seen: by agent
+		// sequence (a status the agent kept during a cut and sent late, ADR-0015), or for
+		// an agent without one, by storage time (a replayed backlog after an outage).
+		byTime := en.Status.LastSeen == nil || stored.After(en.Status.LastSeen.Time)
+		fresh := edgenode.NewerAgentState(en.Status, st.Epoch, st.Seq, byTime)
 		if fresh {
 			if st.Current != "" {
 				next.CurrentVersion = st.Current
@@ -414,11 +432,14 @@ func (in *Ingester) applyStatus(ctx context.Context, id string, st Status, seq i
 				next.Phase = st.Phase
 			}
 			next.RolloutID = st.RolloutID
+			setAgentSeq(next, st.Epoch, st.Seq)
 		}
 		if err := in.writeStatus(ctx, en, next, stored); err != nil {
 			return err
 		}
-		if fresh && st.Phase == "rolled-back" {
+		// A rollback explains itself even when it arrives after a newer state: an agent
+		// with a sequence sends it once (the replay check above), late after a cut.
+		if (fresh || st.Seq > 0) && st.Phase == "rolled-back" {
 			in.Log.Warn("edge node rolled back", "node", id, "rolloutId", st.RolloutID, "target", st.Target, "message", st.Message)
 			from := ""
 			if st.Target != "" { // the agent does not always report the failed version

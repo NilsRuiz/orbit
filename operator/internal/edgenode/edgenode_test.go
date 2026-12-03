@@ -173,3 +173,32 @@ func TestValidPhase(t *testing.T) {
 		}
 	}
 }
+
+// TestNewerAgentState: an agent's messages are ordered by its sequence within an epoch;
+// a new epoch starts over; without a sequence, the reception-time rule decides (ADR-0015).
+func TestNewerAgentState(t *testing.T) {
+	applied := fleetv1alpha1.EdgeNodeStatus{AgentEpoch: "e1", ObservedAgentSeq: 7}
+	tests := []struct {
+		name   string
+		status fleetv1alpha1.EdgeNodeStatus
+		epoch  string
+		seq    int64
+		byTime bool
+		want   bool
+	}{
+		{"newer seq", applied, "e1", 8, false, true},
+		{"same seq (a heartbeat after its transition)", applied, "e1", 7, false, true},
+		{"older seq, received later", applied, "e1", 6, true, false},
+		{"new epoch, seq 1", applied, "e2", 1, false, true},
+		{"first message with a seq", fleetv1alpha1.EdgeNodeStatus{}, "e1", 1, false, true},
+		{"no seq, newer by time", applied, "", 0, true, true},
+		{"no seq, older by time", applied, "", 0, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := NewerAgentState(tt.status, tt.epoch, tt.seq, tt.byTime); got != tt.want {
+				t.Errorf("NewerAgentState = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
