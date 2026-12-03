@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/NilsRuiz/orbit/compare/agent-v0.6.0...agent-v0.7.0) (2026-12-03)
+
+
+### Features
+
+* **agent:** keep statuses in an outbox until the hub acknowledges them ([#167](https://github.com/NilsRuiz/orbit/issues/167)) ([3adf390](https://github.com/NilsRuiz/orbit/commit/3adf39005bc9ce446c5deb339acb44fb7ce7b9f7)), closes [#161](https://github.com/NilsRuiz/orbit/issues/161) [#159](https://github.com/NilsRuiz/orbit/issues/159)
+
 ## [0.6.0](https://github.com/NilsRuiz/orbit/compare/agent-v0.5.1...agent-v0.6.0) (2026-12-02)
 
 
