@@ -234,3 +234,49 @@ Counters (read 30 s after the end): 2 deliveries, both under 1 s; 2 updates `suc
 At 8 kbit/s Orbit's own traffic does not notice the limit: latency (E2), not bandwidth, is
 what hurts it. The payload's image is pulled by the satellite from its registry, not
 through this link; on a real satellite it would be, and it would dominate.
+
+### E4, a cut while verifying (11:03–11:12 UTC)
+
+Release 1.1.0 (a good version) at 11:03:37.1; the canary, sat-1, was `verifying` 0.2 s
+later and its link was cut at 11:03:37.9, for 4 min.
+
+| Time (UTC) | Where | Event |
+|---|---|---|
+| 11:03:37.3 | sat-1 | `applying`, then `verifying` 1.1.0: both statuses reach the hub |
+| 11:03:37.9 | link | **cut** |
+| 11:03:46.3 | sat-1 | **healthy on 1.1.0**; its status report times out (link cut) |
+| 11:03:46–11:07:39 | hub | sat-1 shown `verifying`, `Reachable`, for 4 min |
+| 11:05:38 | hub | 2 min after the acknowledgement: sat-1 `Stuck`; rollout **`Halted`** (`1 stuck past the timeout … 1 nodes reverted`): sat-1's desired state back to 1.4.0 |
+| 11:06:02 | alerts | `RolloutHalted` pending, firing at 11:07:03 |
+| 11:06:44 | alerts | **`OrbitUpdatesBrickBudgetBurn`, `page` and `ticket`**: updates-never-brick counts a bad update |
+| 11:07:39 | link | restored |
+| 11:07:47 | sat-1 | receives the reverted desired state: `applying` 1.4.0 |
+| 11:07:52 | sat-1 | healthy on **1.4.0**: the healthy 1.1.0 is gone |
+
+Counters: `orbit_node_updates_total{result="stuck"}` +1, 1 delivery (under 1 s). sat-1 has
+no `RolledBack` Event: from the agent's side nothing failed. The rollout stays `Halted`
+until a new release.
+
+| # | Hypothesis | Result |
+|---|---|---|
+| 1 | The agent finishes its verification alone, healthy | ✅ healthy on 1.1.0 9 s after the cut |
+| 2 | Its `healthy` status is lost; the hub sees it in progress and `Reachable` | ✅ shown `verifying` for 4 min |
+| 3 | `Stuck` at 2 min, `Halted`, wave reverted; `RolloutHalted` and a bad update in updates-never-brick | ✅ all of it, and the SLO's burn-rate alert **paged** |
+| 4 | Back in range, the node goes back to the old version | ✅ 1.4.0, 13 s after the restore |
+
+**Finding E4-a: a link cut while a node verifies turns a good release into a halted one,
+undoes a healthy update, and pages "updates brick nodes".** Three behaviours combine:
+
+- **The node's result is lost**: the agent publishes its `healthy` status once, during the
+  cut, and does not keep it (no store-and-forward).
+- **The hub reads silence as "stuck"**: after acknowledging the run, a node that says
+  nothing for 2 min is `Stuck`, counted as failed, whether it is broken or out of range.
+  Out of range is only known after 10 min (2 × `contactInterval`), longer than the gate
+  timeout (2 min).
+- **The halt reverts the wave**: the node, healthy on the new version, is sent back to the
+  old one when it returns.
+
+Nothing was bricked, and the fleet ended on a known good version, but a good release was
+lost, a satellite was updated twice for nothing, and the on-call was paged for a failure
+that did not happen. On a real constellation, a contact window ending during a canary's
+verification is ordinary.
