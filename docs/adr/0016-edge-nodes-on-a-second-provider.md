@@ -1,6 +1,6 @@
 # ADR-0016: Edge nodes on a second provider: a public TLS leaf port, credentials over SSH
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-12-03
 
 ## Context
