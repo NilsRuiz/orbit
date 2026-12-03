@@ -21,6 +21,9 @@ platform/
 fleets/
   dev/          what is deployed to the dev fleets: Fleet constellation-alpha, Rollout
                 payload. The only directory a release changes
+  dev-multicloud/  the same with satellites on Scaleway (hub-dev-multicloud, ADR-0016):
+                Fleets constellation-alpha, constellation-gamma, cross-cloud, and one
+                Rollout: a node must never be in two Rollouts at once
 apps/
   payload/      where the payload's versions come from (OCIRepository), how they are
                 applied (Kustomization), and the agent's RBAC

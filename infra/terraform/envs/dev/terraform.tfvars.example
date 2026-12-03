@@ -14,6 +14,14 @@ leaf_ca_cert_file = "~/.config/orbit/nats/leaf-ca.crt"
 # port, for them only. Leave unset for a GCP-only fleet (the default).
 # edge_external_cidrs = ["51.15.1.2/32"]
 
+# Satellites on Scaleway (ADR-0016), with the Scaleway variables in your environment
+# (SCW_ACCESS_KEY, SCW_SECRET_KEY, SCW_DEFAULT_PROJECT_ID). Leave unset for GCP only.
+# scaleway_nodes = {
+#   sat-4 = { labels = { "orbit.io/constellation" = "gamma" } }
+#   sat-5 = { labels = { "orbit.io/constellation" = "gamma" } }
+# }
+# scaleway_ssh_public_key_file = "~/.ssh/id_ed25519.pub"
+
 # edge_nodes = {
 #   sat-1 = {}
 #   sat-2 = {}

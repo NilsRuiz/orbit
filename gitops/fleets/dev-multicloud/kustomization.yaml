@@ -1,0 +1,11 @@
+# The dev environment's fleets when satellites run outside GCP (ADR-0016), applied by
+# gitops/clusters/hub-dev-multicloud instead of gitops/fleets/dev.
+#
+# One Rollout only: a satellite must never be targeted by two Rollouts at once, or they
+# would overwrite its desired state in turn (the operator does not arbitrate yet: #184). Releasing
+# to another fleet is a pull request changing the Rollout's fleetRef.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - fleets.yaml
+  - rollout.yaml

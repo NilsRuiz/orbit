@@ -9,3 +9,4 @@ resources:
 patches:
   # Over hub-dev's own: Flux on this hub syncs this entrypoint.
   - path: flux-system/sync-path.yaml
+  - path: fleets-path.yaml

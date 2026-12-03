@@ -1,0 +1,32 @@
+# GCP: sat-1 and sat-2 (envs/dev edge_nodes). sat-3, in constellation beta, is in none.
+apiVersion: fleet.orbit.io/v1alpha1
+kind: Fleet
+metadata:
+  name: constellation-alpha
+spec:
+  selector:
+    matchLabels:
+      orbit.io/constellation: alpha
+---
+# Scaleway: sat-4 and sat-5 (envs/dev scaleway_nodes).
+apiVersion: fleet.orbit.io/v1alpha1
+kind: Fleet
+metadata:
+  name: constellation-gamma
+spec:
+  selector:
+    matchLabels:
+      orbit.io/constellation: gamma
+---
+# Both providers: sat-1 and sat-2 on GCP, sat-4 and sat-5 on Scaleway. One release whose
+# waves cross providers. A label selector, nothing Orbit-specific: matchExpressions.
+apiVersion: fleet.orbit.io/v1alpha1
+kind: Fleet
+metadata:
+  name: cross-cloud
+spec:
+  selector:
+    matchExpressions:
+      - key: orbit.io/constellation
+        operator: In
+        values: [alpha, gamma]

@@ -20,5 +20,10 @@ output "hub_leaf_public_ip" {
 
 output "leaf_public_source_ranges" {
   description = "Sources allowed on the public leaf port, as a YAML flow list for the orbit-hub ConfigMap (bootstrap-hub.sh)."
-  value       = "[${join(", ", var.edge_external_cidrs)}]"
+  value       = "[${join(", ", local.leaf_public_sources)}]"
+}
+
+output "scaleway_edge_nodes" {
+  description = "Edge nodes on Scaleway: name and public IP (hack/scaleway/upload-node-creds.sh)."
+  value       = module.edge_scaleway.nodes
 }

@@ -73,3 +73,24 @@ variable "edge_external_cidrs" {
     error_message = "edge_external_cidrs must be CIDRs (e.g. 51.15.1.2/32), never 0.0.0.0/0: the leaf port is not for the whole internet."
   }
 }
+
+variable "scaleway_nodes" {
+  description = "Edge nodes on Scaleway, keyed by node ID (ADR-0016), e.g. { sat-4 = { labels = { \"orbit.io/constellation\" = \"gamma\" } } }. Empty (the default): a GCP-only fleet, no Scaleway resource, no Scaleway account needed."
+  type = map(object({
+    commercial_type = optional(string)
+    labels          = optional(map(string), {})
+  }))
+  default = {}
+}
+
+variable "scaleway_zone" {
+  description = "Scaleway zone of the Scaleway edge nodes, e.g. fr-par-1 (Paris)."
+  type        = string
+  default     = "fr-par-1"
+}
+
+variable "scaleway_ssh_public_key_file" {
+  description = "Path to your SSH public key, registered in the Scaleway project so that hack/scaleway/upload-node-creds.sh can copy the credentials. Empty: use keys already registered there. SSH is allowed from master_authorized_cidrs only."
+  type        = string
+  default     = ""
+}
