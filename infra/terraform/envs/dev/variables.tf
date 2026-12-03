@@ -63,3 +63,13 @@ variable "leaf_ca_cert_file" {
   type        = string
   default     = ""
 }
+
+variable "edge_external_cidrs" {
+  description = "Addresses of the satellites outside GCP (e.g. Scaleway), as CIDRs: the only sources allowed on the hub's public leaf port (ADR-0016). Empty (the default): GCP satellites only, no public leaf port."
+  type        = list(string)
+  default     = []
+  validation {
+    condition     = alltrue([for c in var.edge_external_cidrs : can(cidrhost(c, 0)) && c != "0.0.0.0/0"])
+    error_message = "edge_external_cidrs must be CIDRs (e.g. 51.15.1.2/32), never 0.0.0.0/0: the leaf port is not for the whole internet."
+  }
+}

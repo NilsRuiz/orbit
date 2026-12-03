@@ -43,3 +43,9 @@ variable "enable_nat" {
   default     = false
   description = "Create Cloud Router + NAT. Required when GKE nodes are private."
 }
+
+variable "public_leaf" {
+  description = "Reserve a public address for the hub's leaf port, for satellites outside GCP (ADR-0016). Off: GCP satellites only, nothing public."
+  type        = bool
+  default     = false
+}

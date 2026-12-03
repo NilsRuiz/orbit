@@ -1,0 +1,24 @@
+# Leaf-node port on a public address, for the satellites outside GCP (ADR-0016). The port
+# requires TLS and per-node credentials (gitops/platform/nats-hub); this Service only lets
+# the listed sources in. GKE creates the matching firewall rule from
+# loadBalancerSourceRanges. Values from the orbit-hub ConfigMap (hack/gcp/bootstrap-hub.sh),
+# both required: no public address without its allowlist.
+apiVersion: v1
+kind: Service
+metadata:
+  name: nats-leafnodes-public
+  namespace: nats
+spec:
+  type: LoadBalancer
+  # The public address Terraform reserved (network module, hub_leaf_public_ip).
+  loadBalancerIP: "${LEAF_PUBLIC_IP}"
+  # A YAML flow list from Terraform (envs/dev output leaf_public_source_ranges), e.g.
+  # [51.15.1.2/32, 51.15.3.4/32]: the satellites outside GCP, nothing else.
+  loadBalancerSourceRanges: ${LEAF_PUBLIC_SOURCE_RANGES}
+  selector:
+    app.kubernetes.io/name: nats
+    app.kubernetes.io/instance: nats
+  ports:
+    - name: leafnodes
+      port: 7422
+      targetPort: 7422

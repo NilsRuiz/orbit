@@ -10,6 +10,10 @@ github_repository = "my-github-user/orbit"
 # ((cd agent && go run ./cmd/orbit-creds tls-ca), ADR-0016):
 leaf_ca_cert_file = "~/.config/orbit/nats/leaf-ca.crt"
 
+# Satellites outside GCP (ADR-0016): their public addresses open the hub's public leaf
+# port, for them only. Leave unset for a GCP-only fleet (the default).
+# edge_external_cidrs = ["51.15.1.2/32"]
+
 # edge_nodes = {
 #   sat-1 = {}
 #   sat-2 = {}

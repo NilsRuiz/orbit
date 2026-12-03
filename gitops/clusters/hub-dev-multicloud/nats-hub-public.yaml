@@ -1,0 +1,21 @@
+# The public leaf Service, after the hub's NATS. Its address and allowlist come from the
+# orbit-hub ConfigMap: required here (not optional, unlike the shared hub's defaults), so a
+# missing value fails the Kustomization instead of opening the port to the internet.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: nats-hub-public
+  namespace: flux-system
+spec:
+  dependsOn:
+    - name: nats-hub
+  interval: 10m
+  path: ./gitops/platform/nats-hub-public
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: orbit-hub

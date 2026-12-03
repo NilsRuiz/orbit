@@ -34,3 +34,8 @@ output "hub_leaf_ip" {
   description = "Static internal IP of the hub's leaf-node load balancer (port 7422)."
   value       = google_compute_address.hub_leaf.address
 }
+
+output "hub_leaf_public_ip" {
+  description = "Static public IP of the hub's leaf port for satellites outside GCP, or empty when public_leaf is off."
+  value       = one(google_compute_address.hub_leaf_public[*].address)
+}

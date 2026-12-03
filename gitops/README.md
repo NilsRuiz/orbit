@@ -6,10 +6,14 @@ clusters/
   hub/          entrypoint shared by every hub (the k3d fleet uses it alone)
     flux-system/  Flux itself and what it syncs, managed by Flux
   hub-dev/      the GKE hub of infra/terraform/envs/dev: hub/, plus fleets/dev
+  hub-dev-multicloud/  hub-dev, plus the leaf port on a public address for satellites
+                outside GCP (ADR-0016); bootstrap-hub.sh picks it when Terraform reserved
+                that address (envs/dev edge_external_cidrs)
   edge/         entrypoint shared by every edge cluster (per-node values via postBuild)
     flux-system/
 platform/
   nats-hub/     NATS 2.15.3 + JetStream (domain "hub"), leaf-node port behind an internal LB
+  nats-hub-public/  the leaf-node port on a public address, allowlisted (hub-dev-multicloud)
   operator/     orbit-operator (operator/config/default, released image, in-cluster NATS)
   nats-leaf/    NATS leaf node on each edge node
   monitoring/   kube-prometheus-stack on the hub: Prometheus, Alertmanager, Grafana
@@ -67,7 +71,7 @@ clusters. Flux substitutes them (`postBuild`):
 | ConfigMap (`flux-system`) | Cluster | Keys |
 |---|---|---|
 | `orbit-node` | each edge cluster, required | `NODE_ID` (DNS-1123 label), `NODE_LABELS` (`orbit.io/*`, comma-separated), `HUB_LEAF_URL` |
-| `orbit-hub` | the hub, optional | `LEAF_SOURCE_RANGE`: who may open a leaf connection, default the GCP edge subnet `10.10.0.0/20`. `LEAF_LB_IP`: the leaf port's address, reserved by Terraform (`hub_leaf_ip`) so that edge VMs know it from boot; default none (k3d) |
+| `orbit-hub` | the hub, optional | `LEAF_SOURCE_RANGE`: who may open a leaf connection, default the GCP edge subnet `10.10.0.0/20`. `LEAF_LB_IP`: the leaf port's address, reserved by Terraform (`hub_leaf_ip`) so that edge VMs know it from boot; default none (k3d). With satellites outside GCP (`hub-dev-multicloud`), required: `LEAF_PUBLIC_IP` (Terraform `hub_leaf_public_ip`) and `LEAF_PUBLIC_SOURCE_RANGES`, a YAML flow list of their CIDRs (`leaf_public_source_ranges`) |
 
 **NATS credentials** ([ADR-0010](../docs/adr/0010-nats-per-node-credentials.md)) are
 Secrets created before the bootstrap apply. They are issued with `orbit-creds`
