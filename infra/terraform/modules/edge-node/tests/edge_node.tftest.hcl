@@ -112,3 +112,13 @@ run "leaf_ca_cert_must_be_a_certificate" {
   }
   expect_failures = [var.leaf_ca_cert]
 }
+
+# On GCP the credentials come from Secret Manager, never from a copied file (ADR-0016).
+run "credentials_come_from_secret_manager" {
+  command = apply
+
+  assert {
+    condition     = !strcontains(google_compute_instance.node["sat-1"].metadata_startup_script, "CREDS_FILE")
+    error_message = "No copied-file credentials step on GCP."
+  }
+}
