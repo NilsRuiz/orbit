@@ -42,6 +42,23 @@ func Reachability(lastSeen time.Time, contactInterval time.Duration, now time.Ti
 	return fleetv1alpha1.Reachable, min(left, threshold)
 }
 
+// NewerAgentState tells whether a message its agent stamped (epoch, seq) carries a state at
+// least as new as the one s holds, so that it may overwrite it (ADR-0015). Agents number
+// their transitions: a status kept during a cut and sent late, or a heartbeat applied
+// after a newer status, is older and only counts as contact. A new epoch is a reinstalled
+// node (a new state file): it starts over. seq 0 is an agent before ADR-0015: byTime, the
+// caller's reception-time rule, decides.
+func NewerAgentState(s fleetv1alpha1.EdgeNodeStatus, epoch string, seq int64, byTime bool) bool {
+	switch {
+	case seq <= 0:
+		return byTime
+	case epoch != s.AgentEpoch:
+		return true
+	default:
+		return seq >= s.ObservedAgentSeq
+	}
+}
+
 // ShouldWriteLastSeen applies the write budget: write lastSeen on first contact, then at
 // most once per budget. The budget shrinks for short contact intervals so a stored
 // lastSeen never lags enough to make a talking node look Unreachable.

@@ -56,8 +56,15 @@ example memory storage, which cannot be changed in place) makes the ingester log
     refresh `currentVersion`, `phase`, `rolloutId` and `lastSeen`;
   - status events (`ORBIT_STATUS`) through the durable consumer `orbit-operator`: a
     restarted operator resumes where it stopped. An event is applied once, if its stream
-    sequence is above `status.observedStatusSeq`, and only if it was stored after
-    `lastSeen` (otherwise the last heartbeat already reported a newer state).
+    sequence is above `status.observedStatusSeq`.
+  - **Order** ([ADR-0015](../docs/adr/0015-agent-status-outbox-and-sequence.md)): agents
+    number their transitions (`seq`, under an `epoch` per state file). A heartbeat or
+    status event changes the node's state only if its `seq` is not below
+    `status.observedAgentSeq` in the same `epoch` (a new epoch, a reinstalled node,
+    starts over); an older one, a status kept during a cut and sent late, only counts
+    as contact. Messages without `seq` (agents before ADR-0015) are ordered by reception
+    time: applied only if received after `lastSeen`. A late `rolled-back` status still
+    emits its `RolledBack` Event.
   - The payloads are documented in [`agent/README.md`](../agent/README.md#messages).
 - `internal/controller` marks a node `Unreachable` after `2 × spec.contactInterval` of
   silence, with `RequeueAfter`. *Unreachable ≠ failed*: a satellite out of range is normal.
