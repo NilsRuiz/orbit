@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/NilsRuiz/orbit/compare/operator-v0.3.0...operator-v0.3.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **operator:** count a node silent since it acknowledged as pending, not stuck ([#164](https://github.com/NilsRuiz/orbit/issues/164)) ([1f4ee24](https://github.com/NilsRuiz/orbit/commit/1f4ee240bcec4f78021f775ff1ece4cf73dbe56c))
+
 ## [0.3.0](https://github.com/NilsRuiz/orbit/compare/operator-v0.2.0...operator-v0.3.0) (2026-12-02)
 
 
