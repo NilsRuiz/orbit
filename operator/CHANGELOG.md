@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/NilsRuiz/orbit/compare/operator-v0.3.1...operator-v0.4.0) (2026-12-03)
+
+
+### Features
+
+* **operator:** order an agent's messages by its sequence ([#166](https://github.com/NilsRuiz/orbit/issues/166)) ([ca2f6f0](https://github.com/NilsRuiz/orbit/commit/ca2f6f02931794068ae4748577287bd0fe8c64d6))
+
 ## [0.3.1](https://github.com/NilsRuiz/orbit/compare/operator-v0.3.0...operator-v0.3.1) (2026-12-03)
 
 
