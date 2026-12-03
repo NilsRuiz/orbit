@@ -1,6 +1,6 @@
 # ADR-0014: A node silent since it acknowledged a run is pending, not stuck
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-12-03
 
 ## Context
