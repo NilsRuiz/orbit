@@ -4,10 +4,12 @@
 # (gitops/README.md, "Bootstrap"). Idempotent.
 #
 #   1. kubeconfig entry for the hub (the hub_get_credentials output);
-#   2. the orbit-hub ConfigMap: LEAF_LB_IP, the address Terraform reserved for the leaf port;
+#   2. the orbit-hub ConfigMap: LEAF_LB_IP, the address Terraform reserved for the leaf port,
+#      and with satellites outside GCP (ADR-0016) the public one and its allowlist;
 #   3. the NATS Secrets (ADR-0010): the hub's auth config and the operator's credentials,
 #      issued with orbit-creds from the keys in $ORBIT_NATS_KEYS (never printed);
-#   4. the single apply of gitops/clusters/hub-dev/flux-system. Flux does the rest from Git,
+#   4. the single apply of gitops/clusters/hub-dev/flux-system (GCP satellites only), or of
+#      gitops/clusters/hub-dev-multicloud/flux-system (some outside GCP). Flux does the rest from Git,
 #      including the fleets and rollouts of gitops/fleets/dev. Re-running it on a hub
 #      bootstrapped from gitops/clusters/hub moves that hub to hub-dev.
 set -euo pipefail
@@ -38,15 +40,29 @@ bash -c "$("${tf[@]}" output -raw hub_get_credentials)"
 ctx=$(kubectl config current-context)
 log "context: $ctx"
 leaf_ip=$("${tf[@]}" output -raw hub_leaf_ip)
+# Satellites outside GCP (envs/dev edge_external_cidrs): a public leaf address too.
+public_ip=$("${tf[@]}" output -raw hub_leaf_public_ip)
+entrypoint=hub-dev
+sans=$leaf_ip
+if [ -n "$public_ip" ]; then
+  entrypoint=hub-dev-multicloud
+  sans="$leaf_ip,$public_ip"
+fi
+log "entrypoint: gitops/clusters/$entrypoint"
 
 ns() { kubectl create namespace "$1" --dry-run=client -o yaml | kubectl apply --server-side -f - >/dev/null; }
 ns flux-system
 ns nats
 ns operator-system
 
-kubectl -n flux-system create configmap orbit-hub --from-literal=LEAF_LB_IP="$leaf_ip" \
+hub_values=(--from-literal=LEAF_LB_IP="$leaf_ip")
+if [ -n "$public_ip" ]; then
+  hub_values+=(--from-literal=LEAF_PUBLIC_IP="$public_ip"
+    --from-literal=LEAF_PUBLIC_SOURCE_RANGES="$("${tf[@]}" output -raw leaf_public_source_ranges)")
+fi
+kubectl -n flux-system create configmap orbit-hub "${hub_values[@]}" \
   --dry-run=client -o yaml | kubectl apply --server-side --force-conflicts -f - >/dev/null
-log "orbit-hub: LEAF_LB_IP=$leaf_ip"
+log "orbit-hub: LEAF_LB_IP=$leaf_ip${public_ip:+, LEAF_PUBLIC_IP=$public_ip}"
 
 # secret <namespace> <name> <key> <orbit-creds args...>: created unless it exists, from a
 # private temporary directory; re-issuing would reconnect the operator for nothing.
@@ -70,22 +86,23 @@ secret() {
 secret nats nats-auth auth.conf hub-config
 secret operator-system orbit-operator-nats operator.creds operator
 
-# The hub's leaf certificate (ADR-0016), for the address the satellites dial. The hub is
-# recreated each session: issued once per cluster, like the other Secrets.
+# The hub's leaf certificate (ADR-0016), for the addresses the satellites dial: internal,
+# and public with satellites outside GCP. The hub is recreated each session: issued once
+# per cluster, like the other Secrets.
 if kubectl -n nats get secret nats-leaf-tls >/dev/null 2>&1; then
   log "nats/nats-leaf-tls exists, kept"
 else
   tmp=$(mktemp -d)
-  "$creds_bin" tls-hub -san "$leaf_ip" -out-cert "$tmp/cert" -out-key "$tmp/private"
+  "$creds_bin" tls-hub -san "$sans" -out-cert "$tmp/cert" -out-key "$tmp/private"
   kubectl -n nats create secret tls nats-leaf-tls --cert="$tmp/cert" --key="$tmp/private" >/dev/null
   rm -rf "$tmp"
-  log "nats/nats-leaf-tls created for $leaf_ip"
+  log "nats/nats-leaf-tls created for $sans"
 fi
 
 log "Flux: the single bootstrap apply"
 # The first pass creates the Flux CRDs; the sync objects need them registered.
-kubectl apply --server-side --force-conflicts -k "$root/gitops/clusters/hub-dev/flux-system" >/dev/null 2>&1 ||
-  { sleep 5; kubectl apply --server-side --force-conflicts -k "$root/gitops/clusters/hub-dev/flux-system" >/dev/null; }
+kubectl apply --server-side --force-conflicts -k "$root/gitops/clusters/$entrypoint/flux-system" >/dev/null 2>&1 ||
+  { sleep 5; kubectl apply --server-side --force-conflicts -k "$root/gitops/clusters/$entrypoint/flux-system" >/dev/null; }
 
 log "done. Follow it with: flux get kustomizations --watch (flux-system, nats-hub, operator, fleets)"
 log "then upload the edge nodes' credentials: hack/gcp/upload-node-creds.sh"

@@ -168,8 +168,9 @@ The scenarios above fire the symptom alerts; each alert's runbook leads to the c
 
 ## Teardown
 
-Kubernetes created two things Terraform does not know: the leaf port's internal load
-balancer, which holds the reserved IP (`destroy` cannot release it), and the JetStream
+Kubernetes created two things Terraform does not know (three with satellites outside GCP):
+the leaf port's internal load balancer, which holds the reserved IP (`destroy` cannot
+release it), and with satellites outside GCP its public one, and the JetStream
 disk (left behind when the whole cluster goes). Remove them first, with Flux paused so
 that it does not recreate them. NATS must stop before its PVC goes: Kubernetes keeps a
 PVC that a pod still mounts (finalizer `kubernetes.io/pvc-protection`), and `delete pvc`
@@ -181,6 +182,9 @@ kubectl --context $C -n flux-system patch kustomization flux-system --type merge
 kubectl --context $C -n flux-system patch kustomization nats-hub --type merge -p '{"spec":{"suspend":true}}'
 kubectl --context $C -n nats patch helmrelease nats --type merge -p '{"spec":{"suspend":true}}'
 kubectl --context $C -n nats delete service nats-leafnodes
+# Satellites outside GCP only (hub-dev-multicloud): the public leaf port too.
+kubectl --context $C -n flux-system patch kustomization nats-hub-public --type merge -p '{"spec":{"suspend":true}}' 2>/dev/null
+kubectl --context $C -n nats delete service nats-leafnodes-public --ignore-not-found
 kubectl --context $C -n nats delete statefulset nats           # stops nats-0, frees its PVC
 kubectl --context $C -n nats delete pvc --all                  # its PV and GCE disk go with it
 gcloud compute forwarding-rules list --project <PROJECT_ID>   # empty after ~1 min

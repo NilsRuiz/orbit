@@ -35,6 +35,16 @@ resource "google_compute_address" "hub_leaf" {
   address_type = "INTERNAL"
 }
 
+# The leaf port's public address (ADR-0016), only when satellites outside GCP exist: the
+# nats-leafnodes-public Service is given it through the orbit-hub ConfigMap
+# (LEAF_PUBLIC_IP). An external address is billed while reserved.
+resource "google_compute_address" "hub_leaf_public" {
+  count        = var.public_leaf ? 1 : 0
+  name         = "${var.name}-hub-leaf-public"
+  region       = var.region
+  address_type = "EXTERNAL"
+}
+
 # SSH only through Identity-Aware Proxy (no public SSH).
 resource "google_compute_firewall" "iap_ssh" {
   name      = "${var.name}-iap-ssh"

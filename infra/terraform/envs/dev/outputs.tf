@@ -12,3 +12,13 @@ output "edge_nodes" {
   description = "Edge nodes: VM name, internal IP, service account, and the Secret Manager secret of their NATS credentials."
   value       = module.edge.nodes
 }
+
+output "hub_leaf_public_ip" {
+  description = "Public IP of the hub's leaf port for satellites outside GCP; empty with GCP satellites only (bootstrap-hub.sh)."
+  value       = module.network.hub_leaf_public_ip == null ? "" : module.network.hub_leaf_public_ip
+}
+
+output "leaf_public_source_ranges" {
+  description = "Sources allowed on the public leaf port, as a YAML flow list for the orbit-hub ConfigMap (bootstrap-hub.sh)."
+  value       = "[${join(", ", var.edge_external_cidrs)}]"
+}

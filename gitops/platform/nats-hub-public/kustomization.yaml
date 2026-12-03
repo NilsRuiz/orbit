@@ -1,0 +1,6 @@
+# The hub's leaf port on a public address (ADR-0016), for satellites outside GCP only.
+# Applied by gitops/clusters/hub-dev-multicloud, never by the shared hub (k3d) nor hub-dev.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - service.yaml

@@ -1,0 +1,9 @@
+# Flux itself on the multi-cloud dev hub: the shared hub's, syncing
+# gitops/clusters/hub-dev-multicloud. Applied once by hack/gcp/bootstrap-hub.sh, then
+# managed by Flux from Git.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../hub/flux-system
+patches:
+  - path: sync-path.yaml

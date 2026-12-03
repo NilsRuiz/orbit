@@ -1,0 +1,11 @@
+# Entrypoint of the dev hub when satellites run outside GCP (ADR-0016): hub-dev, plus the
+# leaf port on a public address. hack/gcp/bootstrap-hub.sh picks it when Terraform reserved
+# that address (envs/dev edge_external_cidrs); otherwise hub-dev, GCP only.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../hub-dev
+  - nats-hub-public.yaml
+patches:
+  # Over hub-dev's own: Flux on this hub syncs this entrypoint.
+  - path: flux-system/sync-path.yaml

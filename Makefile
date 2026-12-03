@@ -39,11 +39,16 @@ verify-tf: ## terraform fmt -check, validate (no backend), tflint
 	  ghcr.io/terraform-linters/tflint:v0.66.0 --recursive --config /data/.tflint.hcl; \
 	else echo "⚠️  tflint not installed: lint NOT verified"; fi
 
+# The public leaf Service's Flux variables get documentation addresses (as in CI's gitops
+# workflow): unfilled, its allowlist is a string where a list is expected.
 verify-gitops: ## kustomize build | kubeconform for every kustomization
 	@if ! command -v kustomize >/dev/null || ! command -v kubeconform >/dev/null; then \
 	  echo "⚠️  kustomize/kubeconform not installed: gitops NOT verified"; exit 0; fi; \
 	for k in $$(find gitops -name kustomization.yaml -exec dirname {} \;); do \
-	  echo "==> $$k"; kustomize build $$k | kubeconform -strict -summary -ignore-missing-schemas || exit 1; \
+	  echo "==> $$k"; kustomize build $$k | \
+	    LEAF_PUBLIC_IP=203.0.113.10 LEAF_PUBLIC_SOURCE_RANGES='[192.0.2.1/32, 192.0.2.2/32]' \
+	    envsubst '$$LEAF_PUBLIC_IP $$LEAF_PUBLIC_SOURCE_RANGES' | \
+	    kubeconform -strict -summary -ignore-missing-schemas || exit 1; \
 	done
 
 # Sloth, pinned by digest (ADR-0012): run from its image, nothing to install.

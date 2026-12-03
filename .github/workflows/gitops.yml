@@ -20,11 +20,18 @@ jobs:
           go install github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0
           echo "$HOME/go/bin" >> "$GITHUB_PATH"
       - name: Build and validate every kustomization
+        # Flux fills the public leaf Service's address and allowlist from the orbit-hub
+        # ConfigMap (gitops/platform/nats-hub-public); unfilled, the allowlist is a string
+        # where a list is expected. Documentation addresses stand in, and only these two
+        # variables are replaced: other manifests keep their ${VAR:=default}.
+        env:
+          LEAF_PUBLIC_IP: 203.0.113.10
+          LEAF_PUBLIC_SOURCE_RANGES: "[192.0.2.1/32, 192.0.2.2/32]"
         run: |
           set -euo pipefail
           for k in $(find gitops -name kustomization.yaml -exec dirname {} \;); do
             echo "::group::$k"
-            kustomize build "$k" | kubeconform -strict -summary \
+            kustomize build "$k" | envsubst '$LEAF_PUBLIC_IP $LEAF_PUBLIC_SOURCE_RANGES' | kubeconform -strict -summary \
               -ignore-missing-schemas \
               -schema-location default \
               -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'

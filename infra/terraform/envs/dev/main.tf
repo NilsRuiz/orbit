@@ -33,9 +33,10 @@ locals {
 module "network" {
   source = "../../modules/network"
 
-  name       = "orbit-dev"
-  region     = var.region
-  enable_nat = var.private_nodes
+  name        = "orbit-dev"
+  region      = var.region
+  enable_nat  = var.private_nodes
+  public_leaf = length(var.edge_external_cidrs) > 0
 }
 
 module "hub" {
@@ -71,13 +72,15 @@ module "edge" {
 }
 
 locals {
-  leaf_ca_cert = var.leaf_ca_cert_file == "" ? "" : file(pathexpand(var.leaf_ca_cert_file))
+  # Missing file: empty, as unset (tflint runs in a container, where ~ is not the user's).
+  leaf_ca_cert_path = pathexpand(var.leaf_ca_cert_file)
+  leaf_ca_cert      = var.leaf_ca_cert_file != "" && fileexists(local.leaf_ca_cert_path) ? file(local.leaf_ca_cert_path) : ""
 }
 
 # A warning, not an error: CI plans without it.
 check "leaf_ca_cert" {
   assert {
     condition     = local.leaf_ca_cert != ""
-    error_message = "leaf_ca_cert_file is not set: the edge nodes will not trust the hub's TLS leaf port and will not join it. Set it in terraform.tfvars (ADR-0016)."
+    error_message = "leaf_ca_cert_file is not set, or its file does not exist: the edge nodes will not trust the hub's TLS leaf port and will not join it. Run orbit-creds tls-ca and set it in terraform.tfvars (ADR-0016)."
   }
 }
