@@ -280,3 +280,58 @@ Nothing was bricked, and the fleet ended on a known good version, but a good rel
 lost, a satellite was updated twice for nothing, and the on-call was paged for a failure
 that did not happen. On a real constellation, a contact window ending during a canary's
 verification is ordinary.
+
+### E5, hub failures mid-rollout (11:12–11:16 UTC)
+
+**(a) The hub's NATS pod deleted** during the soak, right after wave 0 of release 1.2.0.
+
+| Time (UTC) | Event |
+|---|---|
+| 11:12:37 | wave 0 done (sat-1 on 1.2.0); `nats-0` deleted |
+| 11:12:48–49 | the old pod closes the leaf connections (graceful stop, 11 s) |
+| 11:12:49–11:13:02 | each leaf redials every ~1.5 s (9 attempts) |
+| 11:13:01 | the new `nats-0` ready, same volume |
+| 11:13:02–04 | the three leaves reconnected: **~15 s without a hub** |
+| 11:13:02 | wave 1 (the soak, due at 11:12:57, ended 5 s late) |
+| 11:13:12 | rollout `Succeeded` |
+
+Counters over the release: 2 deliveries, 2 updates `succeeded`, 6 status messages `ok`.
+
+**(b) The operator's pod deleted** during the soak of release 1.3.0.
+
+| Time (UTC) | Event |
+|---|---|
+| 11:14:31 | wave 0 done (sat-1 on 1.3.0); the operator's pod deleted |
+| 11:14:32 | the new operator connected to NATS, controllers started |
+| 11:14:53 | wave 1 |
+| 11:14:57 | rollout `Succeeded` |
+
+The new operator's counters start from zero: 1 delivery, 1 update `succeeded` (sat-2),
+3 status messages. sat-1's update, reached before the restart, is not counted again.
+
+| # | Hypothesis | Result |
+|---|---|---|
+| 1 | (a) reconnections, KV and stream survive, the rollout succeeds, no `HubNatsJetStreamDegraded`, statuses possibly lost | ✅, and **no status lost**: 6 of 6 |
+| 2 | (b) the rollout resumes from its status; counters restart, nothing counted twice | ✅ resumed in under 1 s; sat-1 not counted twice, but **not counted at all**: the new process missed it |
+
+(b) is the operator's documented trade-off: undercount, never count twice. The hypothesis
+cites ADR-0011 for it; it is written in `operator/README.md` (Metrics). A restart during a
+rollout drops the results already reached from the SLOs: harmless at this scale, worth
+knowing when reading a budget.
+
+## Findings
+
+| Id | Finding | Impact | Issue |
+|---|---|---|---|
+| **E4-a** | A link cut while the canary verifies: its result is lost, the hub counts it `Stuck` after 2 min, halts a good release and reverts the healthy node | a good release lost, a node updated twice for nothing, a **false page** (updates-never-brick) | #157 |
+| **E1-a** | An orbit gap (< 10 min) counts as a slow delivery, and the burn-rate alerts fire on a handful of events | a **false page** for 34 min, a ticket for over an hour | #158 |
+| **E2-a** | On a slow link, the agent's 5 s status acknowledgement timeout logs failures that did not happen, and holds each transition 5 s | misleading logs; slower updates | #159 |
+
+What held: rollouts wait for nodes out of range instead of failing them (E1), succeed on
+a link with 1.4–7.6 s of RTT and 20 % loss without a single reconnection (E2) or at
+8 kbit/s (E3), and survive a hub NATS or operator restart mid-rollout (E5). No experiment
+bricked a node or left the fleet on an unknown version.
+
+E4-a and E1-a share a root: **the hub cannot tell "out of range" from "slow" or "stuck"**
+before 2 × `contactInterval`, while the gate timeout (2 min) and the delivery SLO's 30 s are
+much shorter. E4-a is the subject of the Phase 5 postmortem (#154).
