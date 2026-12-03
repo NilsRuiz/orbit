@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	fleetv1alpha1 "github.com/NilsRuiz/orbit/operator/api/v1alpha1"
 )
 
@@ -284,24 +286,29 @@ func TestDeadlineFromAcknowledgement(t *testing.T) {
 }
 
 // TestAtDeadline: at its deadline, an InProgress node is Stuck only if it acknowledged
-// this run (the agent adopts the rolloutId as soon as it starts applying). A node that
-// never did has not received the desired state: it left range before being marked
-// Unreachable (that takes 2 × contactInterval), so it is Pending, not failing.
+// this run (the agent adopts the rolloutId as soon as it starts applying) and was heard
+// from at or after the deadline: it runs and does not converge. Silent since before the
+// deadline, its outcome is unknown: Pending (ADR-0014, #157). A node that never
+// acknowledged has not received the desired state: Pending too.
 func TestAtDeadline(t *testing.T) {
 	const id = "payload-g2"
+	deadline := time.Date(2026, 12, 3, 11, 5, 38, 0, time.UTC)
+	at := func(d time.Duration) *metav1.Time { return &metav1.Time{Time: deadline.Add(d)} }
 	tests := []struct {
 		name   string
 		status fleetv1alpha1.EdgeNodeStatus
 		want   Result
 	}{
-		{"applying this run", fleetv1alpha1.EdgeNodeStatus{Phase: "applying", RolloutID: id}, Stuck},
-		{"verifying this run", fleetv1alpha1.EdgeNodeStatus{Phase: "verifying", RolloutID: id}, Stuck},
-		{"never received this run", fleetv1alpha1.EdgeNodeStatus{Phase: "idle", RolloutID: "payload-g1"}, Pending},
-		{"no rollout yet", fleetv1alpha1.EdgeNodeStatus{Phase: "idle"}, Pending},
+		{"applying, heard after the deadline", fleetv1alpha1.EdgeNodeStatus{Phase: "applying", RolloutID: id, LastSeen: at(30 * time.Second)}, Stuck},
+		{"verifying, heard at the deadline", fleetv1alpha1.EdgeNodeStatus{Phase: "verifying", RolloutID: id, LastSeen: at(0)}, Stuck},
+		{"verifying, silent since before the deadline", fleetv1alpha1.EdgeNodeStatus{Phase: "verifying", RolloutID: id, LastSeen: at(-time.Second)}, Pending},
+		{"acknowledged, never seen", fleetv1alpha1.EdgeNodeStatus{Phase: "applying", RolloutID: id}, Pending},
+		{"never received this run", fleetv1alpha1.EdgeNodeStatus{Phase: "idle", RolloutID: "payload-g1", LastSeen: at(time.Minute)}, Pending},
+		{"no rollout yet", fleetv1alpha1.EdgeNodeStatus{Phase: "idle", LastSeen: at(time.Minute)}, Pending},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := AtDeadline(tt.status, id); got != tt.want {
+			if got := AtDeadline(tt.status, id, deadline); got != tt.want {
 				t.Errorf("AtDeadline = %s, want %s", got, tt.want)
 			}
 		})
