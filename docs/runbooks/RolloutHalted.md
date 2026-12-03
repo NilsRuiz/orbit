@@ -24,6 +24,14 @@ kubectl describe edgenode <node>                    # Event RolledBack, with the
 - **`stuck past the timeout`**: the node acknowledged the version but neither converged nor
   rolled back in time. That one also burns the `updates-never-brick` SLO: look at the node
   (`EdgeNodeSilent` runbook, agent logs).
+  - **It may only be out of range.** A node that leaves range *after* acknowledging the
+    version, while it verifies, is counted stuck after the gate timeout: the hub only
+    knows it is out of range after 2 × `contactInterval`. Its EdgeNode then shows the
+    phase it had when it left (`verifying`) and a `LASTSEEN` close to the
+    acknowledgement, and no `RolledBack` Event. The version may well be healthy: once the
+    node is back, its agent log says (`healthy on <version>`), before the revert sends it
+    back to the previous version. Postmortem: `docs/postmortems/2026-12-03-cut-while-verifying.md`
+    (#157 fixes the gate).
 
 ## How do I mitigate it?
 
