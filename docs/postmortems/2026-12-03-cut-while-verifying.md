@@ -6,7 +6,7 @@
 - **Severity**: SEV-3. **Provoked**: chaos experiment E4 on the local k3d fleet (#153,
   [report](../chaos/2026-12-link-chaos.md), "E4"), not a
   production incident. Its hypothesis predicted it, step by step, before it ran.
-- **Status**: Draft
+- **Status**: Final
 - Blameless: this document focuses on systems and processes, not people.
 
 ## Summary
