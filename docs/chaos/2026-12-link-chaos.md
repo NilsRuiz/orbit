@@ -120,4 +120,117 @@ deleted; (b) in a second run, the operator's pod is deleted.
 
 ## Results
 
-Filled in after each experiment.
+### Baseline, clean link (2026-12-03 09:30 UTC)
+
+The demo rollout 1.0.0 → 1.1.0: the canary verifies in ~10 s, the soak, the second node;
+`Succeeded` ~40 s after the release. Deliveries: 1 under 1 s, 1 under 5 s.
+
+### E1, orbits (09:33–09:49 UTC)
+
+sat-1 orbiting from 09:33:44, sat-2 from 09:38:53 (4 min in range, 6 min out). Release
+1.2.0 at 09:43:07, both out of range.
+
+| Time (UTC) | Event |
+|---|---|
+| 09:43:07 | release 1.2.0; sat-1 out of range until 09:43:45, sat-2 since 09:42:53 |
+| 09:43:45 | sat-1 back in range |
+| 09:43:58 | sat-1 (the canary) `verifying`, 13 s after its return |
+| 09:44:08 | sat-1 idle on 1.2.0: wave 0 `Succeeded` |
+| 09:44:21 | **`OrbitDesiredDeliveryBudgetBurn` fires, `page` and `ticket`** |
+| 09:44:28 | wave 1 starts (after the 20 s soak): desired state written for sat-2, out of range |
+| 09:46:27 | gate timeout for sat-2: `Pending` (it never acknowledged), the rollout waits |
+| 09:48:54 | sat-2 back in range |
+| 09:48:59 | sat-2 `verifying`, 5 s after its return |
+| 09:49:09 | rollout `Succeeded`, 6 min after the release |
+
+Deliveries (`orbit_desired_delivery_seconds`): sat-1 in the 30–60 s bucket (~50 s: 38 s
+waiting for its window), sat-2 in the 120–300 s bucket (~4 min 31 s).
+
+| # | Hypothesis | Result |
+|---|---|---|
+| 1 | Out of range at the gate timeout: `Pending`, the rollout waits | ✅ sat-2 `Pending` at 09:46:27, no failure |
+| 2 | `Succeeded`, no `Failed`/`Stuck`, no `RolloutHalted` | ✅ |
+| 3 | The delivery SLO counts the late deliveries as bad | ✅, and **worse than expected**: 2 bad deliveries out of 4 in the last hour (50 %) **paged**. The burn-rate alert fired at both severities 13 s after the first late delivery. |
+| 4 | No `EdgeNodeSilent` | ✅ |
+
+**Finding E1-a: an orbit pages the on-call.** Two causes add up:
+
+- **The SLI cannot tell "out of range" from "slow".** The delivery SLO is meant to count
+  from a node's return in range (its spec says so), but the operator only knows a node
+  left range after 2 × `contactInterval` (10 min). A shorter gap, the normal case of an
+  orbit, counts from the wave start: a node out of range for 6 min is a 6 min delivery.
+- **The burn-rate alerts assume traffic.** With a handful of deliveries an hour, one bad
+  delivery is a 25–50 % error ratio, far above the page threshold (14.4 × 1 %). Sloth's
+  multi-window alerts are designed for steady traffic; a small fleet releasing a few
+  times a day needs a minimum event count, or longer windows.
+
+The rollout itself behaved as designed; the monitoring did not: the page was false.
+The page fired for **34 min** (09:44:30–10:18:30), the ticket for more than an hour
+(still firing at 10:39).
+
+### E2, degraded link (10:31–10:38 UTC)
+
+`link-degrade 800ms 200ms 20%` on sat-1 and sat-2 at 10:31:48; release 1.3.0 at 10:36:58.
+The leaves' RTT, as they measure it: 1.4–7.6 s (0.4–0.7 ms before).
+
+| Time (UTC) | Event |
+|---|---|
+| 10:36:58 | release 1.3.0 |
+| 10:37:04 | sat-1 `applying`: its status report **times out** (`context deadline exceeded`) |
+| 10:37:09 | sat-1 `verifying`: its status report times out |
+| 10:37:16 | sat-1 idle on 1.3.0, wave 0 `Succeeded` |
+| 10:37:36 | wave 1 |
+| 10:37:44–49 | sat-2 `applying`, `verifying`: both status reports time out |
+| 10:37:52 | rollout `Succeeded`, 54 s after the release (40 s on a clean link) |
+
+Counters over the release, read **2 min later** (a first reading 3 s after the end, before
+Prometheus's next scrape, showed half of them: lesson kept for the next experiments): 2
+deliveries, both under 15 s; 2 updates `succeeded`; **6 status messages ingested (`ok`) for
+6 published**; 0 `invalid`.
+
+| # | Hypothesis | Result |
+|---|---|---|
+| 1 | The leaf reconnects now and then | ❌ **better than expected**: no reconnection in 6 min; the pings tolerate 20 % loss |
+| 2 | No `Reachable`/`Unreachable` flapping | ✅ |
+| 3 | The release succeeds, deliveries under 30 s | ✅ succeeded in 54 s, both deliveries under 15 s |
+| 4 | No status `invalid`; some lost while the leaf reconnects | ✅ 0 invalid, and **none lost**: no reconnection, and the late ones arrived |
+
+**Finding E2-a: on a slow link, the agent reports failures that did not happen, and waits
+for them.** The agent publishes each status to JetStream and waits **5 s** for the hub's
+acknowledgement (`agent/internal/transport/nats.go`, `Report`). With a 1.4–7.6 s round
+trip and retransmissions, 4 of 6 acknowledgements came too late: the agent logged `status
+report failed`, yet the hub stored all 6. Two consequences:
+
+- **false warnings**: on a slow link, the agent's log says statuses are lost when they are
+  not, which misleads whoever reads it during an incident;
+- **a slower update**: the report is part of each transition, before the agent acts
+  (`agent/internal/reconcile/reconcile.go`), so each late acknowledgement held the update
+  for 5 s.
+
+The rollout was not affected. Had the link been cut instead of slow, the same timeout
+would lose the status for real: the "status store-and-forward" gap of the agent README.
+
+### E3, low bandwidth (10:39–10:43 UTC)
+
+`link-throttle 8kbit` on sat-1 and sat-2 at 10:39:47; release 1.4.0 at 10:41:47. The
+leaves' RTT: ~246 ms (0.3–0.6 ms before), the time to send their ping at 1 kB/s.
+
+| Time (UTC) | Event |
+|---|---|
+| 10:41:47 | release 1.4.0 |
+| 10:41:48–58 | sat-1 `applying`, `verifying`, healthy |
+| 10:42:19 | wave 1; sat-2 `verifying` |
+| 10:42:29 | rollout `Succeeded`, 42 s after the release |
+
+Counters (read 30 s after the end): 2 deliveries, both under 1 s; 2 updates `succeeded`;
+6 status messages `ok`; no leaf reconnection; no status report warning.
+
+| # | Hypothesis | Result |
+|---|---|---|
+| 1 | Small messages pass, a little later | ✅ deliveries under 1 s |
+| 2 | The leaf stays connected | ✅ no reconnection |
+| 3 | The release succeeds, deliveries under 30 s | ✅ in 42 s, as on a clean link |
+
+At 8 kbit/s Orbit's own traffic does not notice the limit: latency (E2), not bandwidth, is
+what hurts it. The payload's image is pulled by the satellite from its registry, not
+through this link; on a real satellite it would be, and it would dominate.

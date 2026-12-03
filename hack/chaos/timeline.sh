@@ -5,7 +5,7 @@
 #   hack/chaos/timeline.sh [rollout] [interval]      until Ctrl-C (default: payload, 5)
 #
 # Columns: time | rollout target phase wave updated/failed/pending | each node
-# version/phase/reachability | alerts firing in Alertmanager.
+# version/phase/reachability | alerts firing in Alertmanager (but Watchdog, always on).
 set -euo pipefail
 
 rollout=${1:-payload}
@@ -18,7 +18,7 @@ sample() {
   r=$(kubectl --context "$ctx" get rollout "$rollout" -o jsonpath='{.spec.targetVersion} {.status.phase} w{.status.currentWave} {.status.updated}/{.status.failed}/{.status.pending}' 2>/dev/null || echo "-")
   n=$(kubectl --context "$ctx" get edgenodes -o jsonpath='{range .items[*]}{.metadata.name}={.status.currentVersion}/{.status.phase}/{.status.reachability} {end}' 2>/dev/null || echo "-")
   a=$(kubectl --context "$ctx" get --raw "$am" 2>/dev/null |
-    jq -r '[.[] | select(.status.state == "active") | .labels.alertname + (if .labels.node then "(" + .labels.node + ")" else "" end)] | unique | join(",")' 2>/dev/null || echo "?")
+    jq -r '[.[] | select(.status.state == "active" and .labels.alertname != "Watchdog") | .labels.alertname + (if .labels.node then "(" + .labels.node + ")" else "" end)] | unique | join(",")' 2>/dev/null || echo "?")
   echo "$r | $n| ${a:--}"
 }
 
