@@ -78,7 +78,7 @@ verify-slo: ## SLO rules match their specs; promtool checks every rule and dashb
 	@$(PROMTOOL) test rules $$(cd .cache/promrules && ls test-*.yaml | sed 's|^|/rules/|')
 
 verify-shell: ## shellcheck all scripts
-	shellcheck -x hack/scripts/*.sh hack/k3d/*.sh hack/payload/*.sh hack/gcp/*.sh hack/chaos/*.sh .claude/hooks/*.sh
+	shellcheck -x hack/scripts/*.sh hack/k3d/*.sh hack/payload/*.sh hack/gcp/*.sh hack/scaleway/*.sh hack/chaos/*.sh hack/compose/*.sh .claude/hooks/*.sh
 
 ##@ Agent
 agent-test: ## Run agent unit tests

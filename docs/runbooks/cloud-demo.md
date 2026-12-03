@@ -129,6 +129,58 @@ after the cut: the hub keeps NATS's default ping interval (2 min); the 10 s ping
 [ADR-0006](../adr/0006-leaf-node-ping-tuning.md) are on the satellite's side. Reachability comes
 from heartbeats, so the rollout does not depend on it.
 
+## Multi-cloud: satellites on Scaleway
+
+Optional ([ADR-0016](../adr/0016-edge-nodes-on-a-second-provider.md)): without
+`scaleway_nodes`, the fleet stays on GCP and nothing below is needed, not even a Scaleway
+account. Not yet run end to end (#177): no timings.
+
+**Once**: a Scaleway account and a project for Orbit; an API key for it; your SSH public
+key; a consumption alert in the console (Billing), as the GCP budget. In the shell that
+runs Terraform (never in a file):
+
+```bash
+export SCW_ACCESS_KEY=… SCW_SECRET_KEY=… SCW_DEFAULT_PROJECT_ID=…
+```
+
+In `terraform.tfvars`:
+
+```hcl
+scaleway_nodes = {
+  sat-4 = { labels = { "orbit.io/constellation" = "gamma" } }
+  sat-5 = { labels = { "orbit.io/constellation" = "gamma" } }
+}
+scaleway_ssh_public_key_file = "~/.ssh/id_ed25519.pub"
+```
+
+**What changes**: Terraform reserves a public address for the hub's leaf port, allowed to
+the Scaleway satellites' addresses only (its TLS certificate covers it);
+`bootstrap-hub.sh` then syncs `gitops/clusters/hub-dev-multicloud`, whose fleets are
+`gitops/fleets/dev-multicloud`. SSH to the Scaleway satellites is allowed from
+`master_authorized_cidrs` only.
+
+**Bring up**: as above (`plan`, `apply`, `bootstrap-hub.sh`, GCP credentials), then:
+
+```bash
+hack/scaleway/upload-node-creds.sh   # over SSH, once each instance runs its startup script
+kubectl --context $C get edgenodes   # sat-4, sat-5 Reachable, beside sat-1..3
+```
+
+Follow a Scaleway node: `ssh root@<public_ip> tail -f /var/log/cloud-init-output.log`
+(the `scaleway_edge_nodes` Terraform output gives the addresses).
+
+**Releases**: one Rollout, `payload`, on `constellation-gamma` (sat-4, sat-5) at first. A
+release to both providers is a pull request changing its `fleetRef` to `cross-cloud`
+(sat-1, sat-2, sat-4, sat-5) with the new `targetVersion`. Never add a second Rollout:
+two Rollouts on one node overwrite its desired state in turn.
+
+**Teardown**: as below (the public leaf Service included); `terraform destroy` also deletes
+the Scaleway instances, their IPs and security group. Then check the Scaleway console
+(Instances, Flexible IPs) is empty.
+
+**Cost**: two DEV1-S instances with their IPv4, about €0.03/h on Scaleway, plus about
+$0.025/h on GCP for the public leaf address.
+
 ## Monitoring
 
 The hub runs Prometheus, Alertmanager and Grafana (`gitops/README.md`, "Monitoring"),

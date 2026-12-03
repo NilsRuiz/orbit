@@ -1,0 +1,20 @@
+# The only Rollout of the multi-cloud dev fleet (see kustomization.yaml). A release is a pull
+# request changing targetVersion; releasing to another fleet changes fleetRef too:
+# constellation-gamma (Scaleway only), cross-cloud (both providers), constellation-alpha.
+apiVersion: fleet.orbit.io/v1alpha1
+kind: Rollout
+metadata:
+  name: payload
+spec:
+  fleetRef: constellation-gamma
+  targetVersion: "1.4.0"
+  waves:
+    # On gamma: one canary out of two; on cross-cloud: one out of four.
+    - percent: 25
+      pauseFor: 1m # soak before the rest of the fleet
+    - percent: 100
+  healthGate:
+    maxFailurePercent: 0
+    # Longer than the agents' verify window (ORBIT_VERIFY_TIMEOUT: 90s on edge clusters,
+    # gitops/apps/agent), or the gate would fail before the agent's verdict.
+    timeout: 3m

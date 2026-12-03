@@ -6,6 +6,11 @@ terraform {
       source  = "hashicorp/google"
       version = "~> 8.12"
     }
+    # Edge nodes outside GCP (ADR-0016). Needs no credentials while scaleway_nodes is empty.
+    scaleway = {
+      source  = "scaleway/scaleway"
+      version = "~> 2.94"
+    }
   }
 
   # Bucket passed at init: terraform init -backend-config="bucket=<PROJECT_ID>-orbit-tfstate"
@@ -22,6 +27,13 @@ provider "google" {
   default_labels = local.labels
 }
 
+# Scaleway's project and API key come from the environment (SCW_DEFAULT_PROJECT_ID,
+# SCW_ACCESS_KEY, SCW_SECRET_KEY), never from a file: needed only to apply Scaleway nodes.
+provider "scaleway" {
+  zone   = var.scaleway_zone
+  region = substr(var.scaleway_zone, 0, length(var.scaleway_zone) - 2)
+}
+
 locals {
   labels = {
     project     = "orbit"
@@ -33,10 +45,11 @@ locals {
 module "network" {
   source = "../../modules/network"
 
-  name        = "orbit-dev"
-  region      = var.region
-  enable_nat  = var.private_nodes
-  public_leaf = length(var.edge_external_cidrs) > 0
+  name       = "orbit-dev"
+  region     = var.region
+  enable_nat = var.private_nodes
+  # The leaf port gets a public address only for satellites outside GCP (ADR-0016).
+  public_leaf = length(var.edge_external_cidrs) > 0 || length(var.scaleway_nodes) > 0
 }
 
 module "hub" {
@@ -71,7 +84,29 @@ module "edge" {
   labels       = local.labels
 }
 
+# Satellites on Scaleway (ADR-0016): none by default, and then nothing is created and no
+# Scaleway account is needed. They dial the hub's public leaf port; their addresses are
+# the only ones it lets in (local.leaf_public_sources).
+module "edge_scaleway" {
+  source = "../../modules/edge-node-scaleway"
+
+  name_prefix       = "orbit-dev"
+  nodes             = var.scaleway_nodes
+  zone              = var.scaleway_zone
+  k3s_version       = var.k3s_version
+  hub_leaf_url      = "nats-leaf://${coalesce(module.network.hub_leaf_public_ip, "")}:7422"
+  leaf_ca_cert      = local.leaf_ca_cert
+  gitops_repo       = var.github_repository
+  gitops_ref        = var.gitops_ref
+  ssh_allowed_cidrs = var.master_authorized_cidrs
+  ssh_public_key    = var.scaleway_ssh_public_key_file == "" ? "" : trimspace(file(pathexpand(var.scaleway_ssh_public_key_file)))
+  tags              = [for k, v in local.labels : "${k}=${v}"]
+}
+
 locals {
+  # Sources allowed on the hub's public leaf port: the satellites outside GCP.
+  leaf_public_sources = concat(var.edge_external_cidrs, module.edge_scaleway.public_cidrs)
+
   # Missing file: empty, as unset (tflint runs in a container, where ~ is not the user's).
   leaf_ca_cert_path = pathexpand(var.leaf_ca_cert_file)
   leaf_ca_cert      = var.leaf_ca_cert_file != "" && fileexists(local.leaf_ca_cert_path) ? file(local.leaf_ca_cert_path) : ""
