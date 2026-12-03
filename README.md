@@ -208,8 +208,9 @@ make dev-down
   ([cloud demo](docs/runbooks/cloud-demo.md))
 - [x] **Phase 4** — SRE: SLOs (Sloth), alerting, Grafana dashboards
   ([watching the fleet](#watching-the-fleet))
-- [ ] **Phase 5** — Chaos: link cuts / latency / bandwidth, a written postmortem
-  ([experiments](docs/chaos/2026-12-link-chaos.md))
+- [x] **Phase 5** — Chaos: link cuts / latency / bandwidth, a written postmortem
+  ([experiments](docs/chaos/2026-12-link-chaos.md),
+  [postmortem](docs/postmortems/2026-12-03-cut-while-verifying.md))
 - [ ] **Phase 6** — Second provider for edge nodes (Scaleway) behind the same module interface
 
 ## Contributing
