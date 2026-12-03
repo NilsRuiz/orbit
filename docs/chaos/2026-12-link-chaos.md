@@ -334,4 +334,5 @@ bricked a node or left the fleet on an unknown version.
 
 E4-a and E1-a share a root: **the hub cannot tell "out of range" from "slow" or "stuck"**
 before 2 × `contactInterval`, while the gate timeout (2 min) and the delivery SLO's 30 s are
-much shorter. E4-a is the subject of the Phase 5 postmortem (#154).
+much shorter. E4-a is the subject of the Phase 5 postmortem:
+[2026-12-03-cut-while-verifying](../postmortems/2026-12-03-cut-while-verifying.md) (#154).
