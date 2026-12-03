@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
@@ -13,6 +14,8 @@ import (
 	"time"
 
 	"github.com/nats-io/nats-server/v2/server"
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/NilsRuiz/orbit/agent/internal/payload"
 	"github.com/NilsRuiz/orbit/agent/internal/reconcile"
@@ -23,17 +26,31 @@ import (
 // and the agent running the version published during the cut (#16: 10–15 s measured).
 const convergenceBound = 20 * time.Second
 
-// linkProxy plays the "space link" between a leaf node and the hub: a TCP relay that
-// can be cut (open connections closed, new ones refused) and restored.
+// linkProxy plays the "space link" between a leaf node and the hub: a TCP relay that can
+// be cut cleanly (open connections closed, new ones refused), or lose the link silently,
+// as a radio does: bytes stop flowing in one or both directions and nobody closes anything.
+//
+// While a direction is paused, the bytes read from its source are held, not forwarded:
+// resuming forwards them late (TCP retransmitting once the link is back), drop discards
+// them with the connections (a side declaring the connection stale).
 type linkProxy struct {
 	ln     net.Listener
 	target string
 
 	mu    sync.Mutex
-	down  bool
-	conns map[net.Conn]struct{}
+	down  bool                  // clean cut: new connections refused
+	held  map[bool][]byte       // per direction, bytes read while paused
+	pause map[bool]bool         // per direction, paused
+	conns map[net.Conn]struct{} // every open connection, both sides
+	dsts  map[bool][]net.Conn   // per direction, the destinations of the open relays
 	wg    sync.WaitGroup
 }
+
+// Directions of the link.
+const (
+	toHub  = true  // leaf → hub
+	toLeaf = false // hub → leaf
+)
 
 func newLinkProxy(t *testing.T, target string) *linkProxy {
 	t.Helper()
@@ -41,7 +58,10 @@ func newLinkProxy(t *testing.T, target string) *linkProxy {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &linkProxy{ln: ln, target: target, conns: map[net.Conn]struct{}{}}
+	p := &linkProxy{
+		ln: ln, target: target, conns: map[net.Conn]struct{}{},
+		held: map[bool][]byte{}, pause: map[bool]bool{}, dsts: map[bool][]net.Conn{},
+	}
 	p.wg.Add(1)
 	go p.acceptLoop()
 	t.Cleanup(p.close)
@@ -70,17 +90,39 @@ func (p *linkProxy) acceptLoop() {
 			continue
 		}
 		p.conns[in], p.conns[out] = struct{}{}, struct{}{}
+		p.dsts[toHub] = append(p.dsts[toHub], out)
+		p.dsts[toLeaf] = append(p.dsts[toLeaf], in)
 		p.wg.Add(2)
 		p.mu.Unlock()
-		go p.pipe(out, in)
-		go p.pipe(in, out)
+		go p.pipe(toHub, out, in)
+		go p.pipe(toLeaf, in, out)
 	}
 }
 
-// pipe copies src to dst; when either side fails, both are closed.
-func (p *linkProxy) pipe(dst, src net.Conn) {
+// pipe relays src to dst in one direction, holding the bytes while that direction is
+// paused; when either side fails, both are closed.
+func (p *linkProxy) pipe(dir bool, dst, src net.Conn) {
 	defer p.wg.Done()
-	_, _ = io.Copy(dst, src)
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := src.Read(buf)
+		if n > 0 {
+			p.mu.Lock()
+			var werr error
+			if p.pause[dir] {
+				p.held[dir] = append(p.held[dir], buf[:n]...)
+			} else {
+				_, werr = dst.Write(buf[:n])
+			}
+			p.mu.Unlock()
+			if werr != nil {
+				break
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
 	_ = dst.Close()
 	_ = src.Close()
 	p.mu.Lock()
@@ -102,6 +144,48 @@ func (p *linkProxy) restore() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.down = false
+}
+
+// silence pauses both directions: a silent radio loss, every connection left open.
+func (p *linkProxy) silence() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.pause[toHub], p.pause[toLeaf] = true, true
+}
+
+// resume forwards what one direction held, late, then lets its bytes flow again. With one
+// relay open (the test's single leaf connection), the held bytes all belong to it.
+func (p *linkProxy) resume(dir bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if held := p.held[dir]; len(held) > 0 {
+		for _, dst := range p.dsts[dir] {
+			if _, ok := p.conns[dst]; ok {
+				_, _ = dst.Write(held)
+			}
+		}
+	}
+	p.held[dir], p.pause[dir] = nil, false
+}
+
+// drop closes every connection and discards what was held: a side declared the silent
+// connection stale. The link is up again for the next connection.
+func (p *linkProxy) drop() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for c := range p.conns {
+		_ = c.Close()
+	}
+	p.held = map[bool][]byte{}
+	p.pause = map[bool]bool{}
+	p.dsts = map[bool][]net.Conn{}
+}
+
+// heldContains reports whether one direction holds the given bytes.
+func (p *linkProxy) heldContains(dir bool, b string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return bytes.Contains(p.held[dir], []byte(b))
 }
 
 func (p *linkProxy) close() {
@@ -148,15 +232,27 @@ func eventually(t *testing.T, timeout time.Duration, cond func() bool) bool {
 	return cond()
 }
 
-// TestConvergenceAfterLeafLinkCut reproduces the edge topology (agent → leaf → hub) and
-// bounds the time the agent needs to converge after the leaf↔hub link comes back, while
-// the agent's own connection to its leaf stays open the whole time.
-func TestConvergenceAfterLeafLinkCut(t *testing.T) {
-	const (
-		node    = "sat-1"
-		cutTime = 12 * time.Second // longer than the ordered consumer's 2×5 s activity check
-	)
+// edge is the edge topology of the leaf tests: an agent connected to its local leaf node,
+// which reaches the hub's JetStream through a linkProxy.
+type edge struct {
+	t    *testing.T
+	ctx  context.Context
+	link *linkProxy
+	hub  *server.Server
+	kv   jetstream.KeyValue
+	js   jetstream.JetStream // straight to the hub, never through the link
+	nc   *NATS
+	rec  *reconcile.Reconciler
 
+	watchClosed atomic.Bool
+}
+
+const edgeNode = "sat-1"
+
+// newEdge starts the hub, the leaf, the agent and its desired-state watch. Everything stops
+// with the test.
+func newEdge(t *testing.T) *edge {
+	t.Helper()
 	// Hub: JetStream in domain "hub", accepting leaf connections (hack/compose/nats/hub.conf).
 	// The hub advertises the proxy as its leafnode URL: otherwise the leaf learns the hub's
 	// real address from its INFO and reconnects directly, bypassing the link (in compose
@@ -183,14 +279,23 @@ func TestConvergenceAfterLeafLinkCut(t *testing.T) {
 	}
 
 	kv, _ := hubSetup(t, hub.ClientURL())
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	// Agent: talks only to its local leaf, reaches the hub's JetStream through the domain.
-	nc, err := Connect(leaf.ClientURL(), node, "", "hub", log)
+	hc, err := nats.Connect(hub.ClientURL())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer nc.Close()
+	t.Cleanup(hc.Close)
+	js, err := jetstream.New(hc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	// Agent: talks only to its local leaf, reaches the hub's JetStream through the domain.
+	nc, err := Connect(leaf.ClientURL(), edgeNode, "", "hub", log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(nc.Close)
 
 	store, err := state.NewStore(t.TempDir())
 	if err != nil {
@@ -201,70 +306,158 @@ func TestConvergenceAfterLeafLinkCut(t *testing.T) {
 		t.Fatal(err)
 	}
 	sim := payload.Sim{}
-	rec := reconcile.New(reconcile.Config{NodeID: node, VerifyTimeout: 5 * time.Second, VerifyInterval: 50 * time.Millisecond},
+	rec := reconcile.New(reconcile.Config{NodeID: edgeNode, VerifyTimeout: 5 * time.Second, VerifyInterval: 50 * time.Millisecond},
 		st, store, sim, sim, nc, log)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	desired, err := nc.WatchDesired(ctx)
 	if err != nil {
+		cancel()
 		t.Fatal(err)
 	}
-	var watchClosed atomic.Bool
+	e := &edge{t: t, ctx: ctx, link: link, hub: hub, kv: kv, js: js, nc: nc, rec: rec}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		for d := range desired {
 			_ = rec.Reconcile(ctx, d)
 		}
-		watchClosed.Store(true)
+		e.watchClosed.Store(true)
 	}()
-	defer func() { cancel(); <-done }()
+	t.Cleanup(func() { cancel(); <-done })
+	return e
+}
 
-	put := func(v string) {
-		t.Helper()
-		if _, err := kv.Put(ctx, node, []byte(`{"version":"`+v+`","rolloutId":"r-test"}`)); err != nil {
-			t.Fatal(err)
-		}
+// put publishes a desired version for the node on the hub, and returns its stream sequence.
+func (e *edge) put(v string) uint64 {
+	e.t.Helper()
+	rev, err := e.kv.Put(e.ctx, edgeNode, []byte(`{"version":"`+v+`","rolloutId":"r-test"}`))
+	if err != nil {
+		e.t.Fatal(err)
 	}
-	runs := func(v string) func() bool {
-		return func() bool {
-			s := rec.State()
-			return s.Phase == state.PhaseIdle && s.Current == v
-		}
-	}
+	return rev
+}
 
-	// Baseline through the leaf, link up.
-	put("1.1.0")
-	if !eventually(t, 10*time.Second, runs("1.1.0")) {
-		t.Fatalf("no convergence on 1.1.0 with the link up: state=%+v", rec.State())
+// runs reports whether the agent runs v, healthy.
+func (e *edge) runs(v string) func() bool {
+	return func() bool {
+		s := e.rec.State()
+		return s.Phase == state.PhaseIdle && s.Current == v
 	}
+}
+
+// converges fails the test unless the agent runs v within bound, and returns how long it took.
+func (e *edge) converges(v string, bound time.Duration, what string) time.Duration {
+	e.t.Helper()
+	from := time.Now()
+	if !eventually(e.t, bound, e.runs(v)) {
+		e.t.Fatalf("agent did not converge on %s within %s of %s (state=%+v, watch closed=%v, leaf connected=%v)",
+			v, bound, what, e.rec.State(), e.watchClosed.Load(), e.hub.NumLeafNodes() == 1)
+	}
+	return time.Since(from)
+}
+
+// TestConvergenceAfterLeafLinkCut bounds the time the agent needs to converge after the
+// leaf↔hub link comes back from a clean cut (connections closed), while the agent's own
+// connection to its leaf stays open the whole time.
+func TestConvergenceAfterLeafLinkCut(t *testing.T) {
+	const cutTime = 12 * time.Second // longer than the ordered consumer's 2×5 s activity check
+	e := newEdge(t)
+
+	e.put("1.1.0")
+	e.converges("1.1.0", 10*time.Second, "the put, link up")
 
 	// Cut the link and publish a new version on the hub while the node is out of range.
 	cutAt := time.Now()
-	link.cut()
-	if !eventually(t, 5*time.Second, func() bool { return hub.NumLeafNodes() == 0 }) {
+	e.link.cut()
+	if !eventually(t, 5*time.Second, func() bool { return e.hub.NumLeafNodes() == 0 }) {
 		t.Fatal("hub still sees the leaf after the link cut")
 	}
-	put("1.2.0")
+	e.put("1.2.0")
 	time.Sleep(time.Until(cutAt.Add(cutTime)))
-	if s := rec.State(); s.Current != "1.1.0" {
+	if s := e.rec.State(); s.Current != "1.1.0" {
 		t.Fatalf("agent changed version while the link was cut: state=%+v", s)
 	}
 
-	link.restore()
-	restoredAt := time.Now()
-	ok := eventually(t, convergenceBound, runs("1.2.0"))
-	elapsed := time.Since(restoredAt)
-	if !ok {
-		t.Fatalf("agent did not converge on 1.2.0 within %s of the link restore (state=%+v, watch closed=%v, leaf connected=%v)",
-			convergenceBound, rec.State(), watchClosed.Load(), hub.NumLeafNodes() == 1)
-	}
-	t.Logf("converged %s after the link restore (cut lasted %s)", elapsed.Round(100*time.Millisecond), cutTime)
+	e.link.restore()
+	took := e.converges("1.2.0", convergenceBound, "the link restore")
+	t.Logf("converged %s after the link restore (cut lasted %s)", took.Round(100*time.Millisecond), cutTime)
 
 	// The agent ↔ leaf connection must not have been affected by the leaf ↔ hub cut.
-	if !nc.nc.IsConnected() || nc.nc.Stats().Reconnects != 0 {
+	if !e.nc.nc.IsConnected() || e.nc.nc.Stats().Reconnects != 0 {
 		t.Fatalf("agent connection to its leaf was disturbed: connected=%v reconnects=%d",
-			nc.nc.IsConnected(), nc.nc.Stats().Reconnects)
+			e.nc.nc.IsConnected(), e.nc.nc.Stats().Reconnects)
 	}
+}
+
+// TestConvergenceAfterShortSilentLoss: the link goes silent (nothing closed) and comes back
+// before either side declares the connection stale. The bytes held during the loss arrive
+// late, as TCP retransmits them, and the agent converges on what was published meanwhile.
+func TestConvergenceAfterShortSilentLoss(t *testing.T) {
+	e := newEdge(t)
+	e.put("1.1.0")
+	e.converges("1.1.0", 10*time.Second, "the put, link up")
+
+	e.link.silence()
+	e.put("1.2.0")
+	time.Sleep(3 * time.Second)
+	if s := e.rec.State(); s.Current != "1.1.0" {
+		t.Fatalf("agent changed version while the link was silent: state=%+v", s)
+	}
+	e.link.resume(toHub)
+	e.link.resume(toLeaf)
+	took := e.converges("1.2.0", convergenceBound, "the link's return")
+	t.Logf("converged %s after the link's return", took.Round(100*time.Millisecond))
+}
+
+// TestConvergenceWhenFirstMessageAfterResetIsLost replays #35 step by step. During a
+// silent loss, the agent's ordered consumer misses its heartbeats and resets: its request
+// for a new consumer reaches the hub, which creates it and delivers the pending version
+// into the dying connection; that connection is then declared stale and closed, and the
+// version is lost in flight. nats.go before v1.55 could not see that gap: the heartbeats
+// of the new consumer were compared with the last message received, and there was none
+// since the reset. The watch then stalled until the next put on the key.
+func TestConvergenceWhenFirstMessageAfterResetIsLost(t *testing.T) {
+	e := newEdge(t)
+	e.put("1.1.0")
+	e.converges("1.1.0", 10*time.Second, "the put, link up")
+
+	e.link.silence()
+	seq := e.put("1.2.0")
+
+	// The reset: after 2 missed heartbeats (5 s each), the agent asks the hub, through its
+	// leaf, for a new consumer. The request is held by the silent link. Matching the
+	// JetStream API subject in the raw bytes is protocol-specific: if NATS renames it, this
+	// fails here, it never passes by accident.
+	const create = "$JS.hub.API.CONSUMER.CREATE"
+	if !eventually(t, 30*time.Second, func() bool { return e.link.heldContains(toHub, create) }) {
+		t.Fatalf("the agent never asked for a new consumer during the silent loss (no %q held)", create)
+	}
+
+	// Only the leaf → hub direction comes back: the hub creates the consumer, which delivers
+	// 1.2.0 towards the leaf, into the still silent direction.
+	e.link.resume(toHub)
+	stream, err := e.js.Stream(e.ctx, "KV_"+DesiredBucket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivered := func() bool {
+		for c := range stream.ListConsumers(e.ctx).Info() {
+			if c.Config.OptStartSeq == seq && c.Delivered.Stream >= seq {
+				return true
+			}
+		}
+		return false
+	}
+	if !eventually(t, 10*time.Second, delivered) {
+		t.Fatalf("the hub never created the new consumer from sequence %d, or it never delivered", seq)
+	}
+
+	// The connection is declared stale: 1.2.0 is lost in flight; the leaf reconnects.
+	e.link.drop()
+	if s := e.rec.State(); s.Current != "1.1.0" {
+		t.Fatalf("agent received 1.2.0 although it was dropped: state=%+v", s)
+	}
+	took := e.converges("1.2.0", convergenceBound, "the stale connection's close")
+	t.Logf("converged %s after the stale connection's close, with no new put", took.Round(100*time.Millisecond))
 }

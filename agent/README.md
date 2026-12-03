@@ -196,12 +196,15 @@ JSON on stdout (`log/slog`). NATS connection events worth alerting on:
       revision is applied and the Deployment rolled out
       ([ADR-0009](../docs/adr/0009-payload-driver-flux-oci.md)).
 - [x] **Metrics and health** (#101): `/metrics`, `/healthz`, `/readyz` (above).
-- [ ] Verify KV watch recovery after long link cuts (chaos test, phase 5). A clean cut
-      (connections closed) is covered by `TestConvergenceAfterLeafLinkCut`. Still open: a
-      silent cut (packets dropped, sockets left open) and a degraded link.
-- [ ] **Silent mode for the test's `linkProxy`** (`pause()`/`resume()`: stop copying bytes,
-      close nothing). It would give a deterministic regression test for #35: a KV watch
-      stuck when the first message after a consumer reset is lost, fixed by nats.go
-      v1.56.0 in #36. Today that fix is backed only by fleet runs
-      (`docs/investigations/2026-11-silent-link-loss.md`). Deferred from #31 (step C).
+- [ ] Verify KV watch recovery after long link cuts (chaos test, phase 5). Covered by
+      integration tests (`internal/transport/leaf_integration_test.go`): a clean cut
+      (`TestConvergenceAfterLeafLinkCut`), a short silent loss
+      (`TestConvergenceAfterShortSilentLoss`) and #35's race (below). Still open: a
+      degraded link, measured on the k3d fleet (#153).
+- [x] **Silent mode for the test's `linkProxy`** (#152): `silence()` holds the bytes of
+      both directions and closes nothing, `resume(dir)` forwards them late, `drop()`
+      discards them with the connections (a side declaring the connection stale).
+      `TestConvergenceWhenFirstMessageAfterResetIsLost` replays #35 step by step: a KV
+      watch stuck when the first message after a consumer reset is lost. It fails with
+      nats.go up to v1.53.1 and passes from v1.54.0 (bisected with the same server).
 - [ ] **Faster convergence after a clean cut** (#16): 4.7–14.7 s measured, target ≤ 3 s.

@@ -160,6 +160,12 @@ of 5 runs. Root cause:
 
 Fixed by nats.go v1.56.0 (#36).
 
+**Since 2026-12-03 (#152)**, `TestConvergenceWhenFirstMessageAfterResetIsLost`
+(`agent/internal/transport/leaf_integration_test.go`) replays this race deterministically,
+with a test proxy that holds each direction's bytes separately. Bisected with the same
+nats-server (v2.11.1): the watch stalls with nats.go v1.41.0 up to v1.53.1 and recovers
+from **v1.54.0**, one release earlier than the versions checked here.
+
 ### Silent loss, 30 s, nats.go v1.56.0 (10 runs, 14:49–14:59 UTC)
 
 | Runs | Stalls | Detection (leaf and hub) | Reconnect after restore | Restore → `applying` |
