@@ -9,6 +9,13 @@ modules/
   gke-hub/        zonal GKE Standard cluster + spot node pool + least-privilege SA
   edge-node/      N spot VMs running k3s that join the fleet on their own: one service
                   account and one Secret Manager secret per node
+  edge-node-scaleway/  the same nodes on Scaleway (ADR-0016): same common variables
+                  (nodes, hub_leaf_url, leaf_ca_cert, k3s_version, gitops_*) and nodes
+                  output; credentials copied over SSH; no data source, so with no node
+                  (the default) nothing is created and no Scaleway account is needed
+templates/
+  edge-startup.sh.tftpl  the edge startup script, shared by both edge modules: only the
+                  credentials step differs (Secret Manager, or a file copied over SSH)
   github-oidc/    Workload Identity Federation for GitHub Actions (no JSON keys)
 envs/
   dev/            composition of the modules, remote state in GCS

@@ -90,13 +90,16 @@ resource "google_compute_instance" "node" {
     enable-oslogin = "TRUE"
   }
 
-  metadata_startup_script = templatefile("${path.module}/startup.sh.tftpl", {
+  # Shared with the other providers' edge modules (ADR-0016): only the credentials step differs.
+  metadata_startup_script = templatefile("${path.module}/../../templates/edge-startup.sh.tftpl", {
     node_id      = each.key
     node_labels  = join(",", [for k, v in each.value.labels : "${k}=${v}"])
     k3s_version  = var.k3s_version
     hub_leaf_url = var.hub_leaf_url
     leaf_ca_cert = trimspace(var.leaf_ca_cert)
+    creds_source = "gcp_secret_manager"
     secret_name  = google_secret_manager_secret.nats_creds[each.key].name
+    creds_file   = ""
     gitops_repo  = var.gitops_repo
     gitops_ref   = var.gitops_ref
   })

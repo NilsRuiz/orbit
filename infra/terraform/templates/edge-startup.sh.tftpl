@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# Rendered by Terraform (edge-node module): the node joins the fleet from this script alone,
-# the same sequence as `make fleet-up` for a k3d satellite (gitops/README.md):
+# Rendered by Terraform, shared by the edge-node modules of every provider (edge-node on
+# GCP, edge-node-scaleway): the node joins the fleet from this script alone, the same
+# sequence as `make fleet-up` for a k3d satellite (gitops/README.md):
 #   1. k3s, pinned;
 #   2. the orbit-node ConfigMap: NODE_ID, NODE_LABELS, HUB_LEAF_URL;
-#   3. the nats-leaf-creds Secret, read from Secret Manager with the VM's own service account,
-#      and the nats-leaf-ca ConfigMap, the leaf CA's public certificate (ADR-0016);
+#   3. the nats-leaf-creds Secret, the provider-specific step (ADR-0016): read from Secret
+#      Manager with the VM's own service account on GCP, or from a file copied over SSH
+#      elsewhere; and the nats-leaf-ca ConfigMap, the leaf CA's public certificate;
 #   4. the single bootstrap apply of gitops/clusters/edge/flux-system.
-# It runs at every boot (spot VMs are preempted and restarted) and every step is idempotent.
-# Logs: journalctl -u google-startup-scripts, or the serial console.
+# Every step is idempotent. On GCP it runs at every boot (spot VMs are preempted and
+# restarted; logs: journalctl -u google-startup-scripts); through cloud-init (Scaleway) at
+# the first boot only (logs: /var/log/cloud-init-output.log), k3s and Flux restart alone.
 set -euo pipefail
 
 log() { echo "orbit-edge: $*"; }
@@ -38,7 +41,11 @@ fetch_repo() {
 NODE_ID="${node_id}"
 NODE_LABELS="${node_labels}"
 HUB_LEAF_URL="${hub_leaf_url}"
+%{ if creds_source == "gcp_secret_manager" ~}
 SECRET="${secret_name}" # projects/<number>/secrets/<id>
+%{ else ~}
+CREDS_FILE="${creds_file}" # copied over SSH by the administrator (ADR-0016)
+%{ endif ~}
 # Public: the leaf CA's certificate, to verify the hub's TLS leaf port (ADR-0016).
 LEAF_CA_CERT='${leaf_ca_cert}'
 REPO="${gitops_repo}"
@@ -61,9 +68,11 @@ $K -n flux-system create configmap orbit-node \
   $K apply --server-side --force-conflicts -f - >/dev/null
 log "orbit-node ConfigMap applied"
 
-# 3. Its NATS credentials (ADR-0010), unless already there. The administrator uploads them
-# after the VM is created (hack/gcp/upload-node-creds.sh): wait for them rather than fail.
+# 3. Its NATS credentials (ADR-0010), unless already there. The administrator provides them
+# after the VM is created: wait for them rather than fail.
 $K create namespace nats --dry-run=client -o yaml | $K apply --server-side -f - >/dev/null
+%{ if creds_source == "gcp_secret_manager" ~}
+# GCP: uploaded to Secret Manager (hack/gcp/upload-node-creds.sh).
 if ! $K -n nats get secret nats-leaf-creds >/dev/null 2>&1; then
   creds=$(mktemp -p /run) # tmpfs, mode 0600: never on disk
   trap 'rm -f "$creds"' EXIT
@@ -83,6 +92,21 @@ if ! $K -n nats get secret nats-leaf-creds >/dev/null 2>&1; then
   rm -f "$creds"
   log "nats-leaf-creds Secret created"
 fi
+%{ else ~}
+# Outside GCP: copied over SSH into CREDS_FILE (ADR-0016). Removed once in the Secret: it
+# lives in Kubernetes only.
+if ! $K -n nats get secret nats-leaf-creds >/dev/null 2>&1; then
+  # Root only: the copy lands in a directory nobody else can read.
+  install -d -m 0700 "$(dirname "$CREDS_FILE")"
+  until [ -s "$CREDS_FILE" ]; do
+    log "waiting for NATS credentials in $CREDS_FILE (copied over SSH)"
+    sleep 15
+  done
+  $K -n nats create secret generic nats-leaf-creds --from-file=node.creds="$CREDS_FILE" >/dev/null
+  rm -f "$CREDS_FILE"
+  log "nats-leaf-creds Secret created"
+fi
+%{ endif ~}
 # The leaf CA's certificate, at every boot: Terraform may have a newer one.
 if [ -z "$LEAF_CA_CERT" ]; then
   log "no leaf CA certificate (Terraform leaf_ca_cert): the leaf cannot verify the hub, it will not connect"
