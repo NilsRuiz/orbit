@@ -88,6 +88,7 @@ agent-build: ## Build agent binary
 ##@ Local fleet (docker compose)
 dev-up: ## Start hub NATS + 3 edge leaf nodes + 3 agents
 	@test -f agent/go.sum || (cd agent && go mod tidy)
+	@./hack/compose/leaf-tls.sh
 	$(COMPOSE) up -d --build
 	@./hack/scripts/init-hub.sh
 

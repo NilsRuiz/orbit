@@ -64,7 +64,20 @@ module "edge" {
   network_tag  = module.network.edge_network_tag
   k3s_version  = var.k3s_version
   hub_leaf_url = "nats-leaf://${module.network.hub_leaf_ip}:7422"
+  leaf_ca_cert = local.leaf_ca_cert
   gitops_repo  = var.github_repository
   gitops_ref   = var.gitops_ref
   labels       = local.labels
+}
+
+locals {
+  leaf_ca_cert = var.leaf_ca_cert_file == "" ? "" : file(pathexpand(var.leaf_ca_cert_file))
+}
+
+# A warning, not an error: CI plans without it.
+check "leaf_ca_cert" {
+  assert {
+    condition     = local.leaf_ca_cert != ""
+    error_message = "leaf_ca_cert_file is not set: the edge nodes will not trust the hub's TLS leaf port and will not join it. Set it in terraform.tfvars (ADR-0016)."
+  }
 }

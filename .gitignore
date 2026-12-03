@@ -31,3 +31,5 @@ infra/terraform/modules/**/.terraform.lock.hcl
 # Claude Code personal settings
 .claude/settings.local.json
 .cache/
+# The compose fleet's leaf CA and hub certificate (hack/compose/leaf-tls.sh)
+hack/compose/.tls/

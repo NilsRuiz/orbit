@@ -73,3 +73,10 @@ A Scaleway VM can do the third only. Constraints:
 - ➖ **A manual step** for the satellites outside GCP (the SSH copy). Mitigated: one script,
   run once per session, after `apply`, as for GCP.
 - ➖ No CI plan for Scaleway: a provider change is only planned locally.
+
+## Implementation notes
+
+- 2026-12-03 (#174): the CA's certificate is public, so it reaches the edge VMs through
+  Terraform (`leaf_ca_cert`, rendered into the startup script) rather than with their
+  credentials; on every edge cluster it is the `nats-leaf-ca` ConfigMap. The credentials
+  themselves travel as decided (Secret Manager on GCP, SSH outside GCP).

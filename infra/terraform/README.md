@@ -52,8 +52,9 @@ terraform init -backend-config="bucket=<PROJECT_ID>-orbit-tfstate"
 terraform plan                                  # review it before applying
 terraform apply
 
-# 3. NATS keys, once, kept offline and backed up (ADR-0010).
-(cd ../../../agent && go run ./cmd/orbit-creds init)
+# 3. NATS keys and the leaf CA, once, kept offline and backed up (ADR-0010, ADR-0016).
+#    The CA's certificate (public) is what leaf_ca_cert_file in terraform.tfvars points to.
+(cd ../../../agent && go run ./cmd/orbit-creds init && go run ./cmd/orbit-creds tls-ca)
 
 # 4. The hub: kubeconfig, orbit-hub ConfigMap, NATS Secrets, the single Flux apply.
 ../../../hack/gcp/bootstrap-hub.sh

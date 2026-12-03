@@ -95,6 +95,7 @@ resource "google_compute_instance" "node" {
     node_labels  = join(",", [for k, v in each.value.labels : "${k}=${v}"])
     k3s_version  = var.k3s_version
     hub_leaf_url = var.hub_leaf_url
+    leaf_ca_cert = trimspace(var.leaf_ca_cert)
     secret_name  = google_secret_manager_secret.nats_creds[each.key].name
     gitops_repo  = var.gitops_repo
     gitops_ref   = var.gitops_ref

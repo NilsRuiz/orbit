@@ -142,6 +142,52 @@ orbit_creds() {
 # secret_from creates Secret <name> in <namespace> from what an orbit-creds command writes,
 # unless it exists: re-issuing on every `up` would reconnect every leaf. The content goes
 # from a private temporary directory to the API, and is never printed.
+# The leaf port is TLS (ADR-0016). The fleet's leaf CA is kept with its NATS keys.
+leaf_ca() {
+  if ! orbit_creds tls-ca-cert >/dev/null 2>&1; then
+    orbit_creds tls-ca 2>/dev/null
+    log "local fleet leaf CA created in $FLEET_NATS_KEYS"
+  fi
+}
+
+# hub_node_ip is the hub node's address on the Docker network: the k3s service load
+# balancer serves the leaf port there, so it is what the satellites dial.
+hub_node_ip() {
+  docker inspect "k3d-$HUB-server-0" -f "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}"
+}
+
+# hub_tls <ip>: the hub's leaf certificate for <ip>, a TLS Secret, issued again when that
+# address changed (a Docker restart). Annotated with the address it was issued for.
+hub_tls() {
+  local ip=$1 cur tmp
+  kc "$HUB" create namespace nats --dry-run=client -o yaml | kc "$HUB" apply --server-side -f - >/dev/null
+  cur=$(kc "$HUB" -n nats get secret nats-leaf-tls -o jsonpath='{.metadata.annotations.orbit\.io/leaf-ip}' 2>/dev/null || true)
+  [ "$cur" = "$ip" ] && return
+  tmp=$(mktemp -d)
+  orbit_creds tls-hub -san "$ip" -out-cert "$tmp/cert" -out-key "$tmp/private"
+  kc "$HUB" -n nats create secret tls nats-leaf-tls --cert="$tmp/cert" --key="$tmp/private" \
+    --dry-run=client -o yaml | kc "$HUB" apply --server-side --force-conflicts -f - >/dev/null
+  kc "$HUB" -n nats annotate --overwrite secret nats-leaf-tls "orbit.io/leaf-ip=$ip" >/dev/null
+  rm -rf "$tmp"
+  log "hub: leaf certificate for $ip"
+  # Replacing one: the running NATS must load the new certificate.
+  if [ -n "$cur" ] && kc "$HUB" -n nats get statefulset nats >/dev/null 2>&1; then
+    kc "$HUB" -n nats rollout restart statefulset nats >/dev/null
+    log "hub: NATS restarted for its new leaf certificate"
+  fi
+}
+
+# leaf_ca_configmap <cluster>: the leaf CA's certificate, public, for the satellite's leaf.
+leaf_ca_configmap() {
+  local c=$1 tmp
+  tmp=$(mktemp -d)
+  orbit_creds tls-ca-cert >"$tmp/ca.crt"
+  kc "$c" create namespace nats --dry-run=client -o yaml | kc "$c" apply --server-side -f - >/dev/null
+  kc "$c" -n nats create configmap nats-leaf-ca --from-file=ca.crt="$tmp/ca.crt" --dry-run=client -o yaml |
+    kc "$c" apply --server-side --force-conflicts -f - >/dev/null
+  rm -rf "$tmp"
+}
+
 secret_from() { # secret_from <cluster> <namespace> <name> <key> <orbit-creds args...>
   local c=$1 ns=$2 name=$3 key=$4 tmp
   shift 4
@@ -197,6 +243,8 @@ up() {
   configmap "$HUB" orbit-hub "LEAF_SOURCE_RANGE=$(docker network inspect "$NET" -f '{{(index .IPAM.Config 0).Subnet}}')"
   # Before the bootstrap: NATS and the operator need them to start.
   nats_keys
+  leaf_ca
+  hub_tls "$(hub_node_ip)"
   secret_from "$HUB" nats nats-auth auth.conf hub-config
   secret_from "$HUB" operator-system orbit-operator-nats operator.creds operator
   bootstrap "$HUB" hub
@@ -211,6 +259,10 @@ up() {
     sleep 2
   done
   [ -n "$ip" ] || { echo "hub leaf service has no address" >&2; exit 1; }
+  if [ "$ip" != "$(hub_node_ip)" ]; then
+    echo "hub leaf service at $ip, but its certificate is for the node's $(hub_node_ip)" >&2
+    exit 1
+  fi
   local hub_leaf="$ip:7422"
   log "hub leaf port: $hub_leaf"
 
@@ -220,6 +272,7 @@ up() {
     configmap "orbit-fleet-$sat" orbit-node "NODE_ID=$sat" "NODE_LABELS=${LABELS[$sat]}" \
       "HUB_LEAF_URL=nats-leaf://$hub_leaf"
     secret_from "orbit-fleet-$sat" nats nats-leaf-creds node.creds node -node "$sat"
+    leaf_ca_configmap "orbit-fleet-$sat"
     bootstrap "orbit-fleet-$sat" edge
     # Substitute the possibly new HUB_LEAF_URL now rather than at the next interval.
     kc "orbit-fleet-$sat" -n flux-system annotate --overwrite kustomization nats-leaf \
