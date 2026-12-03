@@ -138,6 +138,19 @@ The keys go in `$ORBIT_NATS_KEYS`, by default `~/.config/orbit/nats`, readable b
 owner only. Keep them offline and backed up: losing them means re-issuing every
 credential. `init` never replaces existing keys.
 
+The hub's leaf port is TLS ([ADR-0016](../docs/adr/0016-edge-nodes-on-a-second-provider.md)),
+with certificates from an offline CA kept in the same directory (`internal/leaftls`):
+
+```bash
+go run ./cmd/orbit-creds tls-ca                     # the leaf CA, once (5 years)
+go run ./cmd/orbit-creds tls-ca-cert > leaf-ca.pem  # public: every satellite trusts it
+go run ./cmd/orbit-creds tls-hub -san 10.10.0.2,orbit-hub -out-cert hub-cert -out-key hub-private
+```
+
+`tls-hub` issues the hub's server certificate (one year) for the addresses the satellites
+dial it at: an IP or a DNS name each, checked by the satellites. Its key is written with
+mode 0600, never printed. `tls-ca` never replaces an existing CA: every satellite trusts it.
+
 ## Messages
 
 The agent publishes on the hub through its leaf node (ADR-0002). These payloads are a
