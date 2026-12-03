@@ -46,6 +46,27 @@ make fleet-link-cut NODE=sat-1    # silent radio loss; fleet-link-restore NODE=s
 make fleet-down
 ```
 
+**Bad links** (ADR-0013). Each one acts on the satellite's link to the hub's leaf port only,
+in each direction; `make fleet-link-restore NODE=sat-1` undoes all of them.
+
+```bash
+make fleet-link-degrade NODE=sat-1                  # 800ms ± 200ms, 20% loss, each direction
+make fleet-link-degrade NODE=sat-1 DELAY=200ms JITTER=50ms LOSS=5%
+make fleet-link-throttle NODE=sat-1 RATE=32kbit     # bandwidth, each direction
+make fleet-link-flap NODE=sat-1 UP=4m DOWN=6m       # orbits until Ctrl-C (back in range)
+make test-linkchaos                                 # checks the shaping, no fleet needed
+```
+
+Measured on the k3d fleet (the leaf's own RTT to the hub, from its `/leafz`, pings every
+10 s):
+
+| Link | sat-1 leaf RTT | What the fleet does |
+|---|---|---|
+| clean | ~0.5 ms | — |
+| `DELAY=200ms JITTER=50ms LOSS=5%` | ~410 ms | stays `Reachable`, no reconnection in 90 s |
+| `RATE=32kbit` | ~46 ms | stays `Reachable`, no reconnection in 60 s |
+| `UP=40s DOWN=60s` | — | each cut detected ~30 s in (`Stale Connection`), reconnected 2–4 s after the link returns |
+
 - **`SOURCE=local`**: the working tree, as the clusters fetch it, is pushed to a local
   registry, and the `flux-system` source points at it instead of GitHub. This lets you try
   a GitOps change before merging it. Re-run `up` to publish new changes; Flux polls every
@@ -55,6 +76,18 @@ make fleet-down
   - Packets vanish, established connections included, as in a radio loss. The leaf's pings
     detect it (ADR-0006).
   - The agent keeps its local leaf, and `kubectl` still reaches the satellite.
+- **Degrade and throttle**: `tc netem` on the same traffic, from a pinned `netshoot`
+  container in the satellite node's network namespace (the k3s image has no `tc`).
+  - Satellite → hub: a `prio` qdisc filters the hub's leaf IP and port into a `netem`
+    band; every other flow keeps the default bands. Hub → satellite: that traffic is
+    redirected on ingress to an `ifb` device carrying the same `netem`. A delay therefore
+    adds 2 × `DELAY` to the round trip.
+  - Each call replaces the previous shaping. A cut is independent of it: `fleet-link-flap`
+    over a degraded link combines both.
+  - Needs the `ifb` module on the Docker host; the script says so when it is missing.
+  - A restart of a satellite's node container drops its shaping: run the command again.
+- **Flap**: cuts and restores the link in a loop, printing each transition with its UTC
+  time. Ctrl-C leaves the satellite in range, its shaping untouched.
 - **After a Docker restart**, run `make fleet-up` again. Containers may get new IPs, and it
   refreshes the hub's leaf address on the satellites. Pods do not resolve Docker container
   names, so the address is an IP.

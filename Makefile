@@ -170,9 +170,24 @@ fleet-link-cut: ## Silently cut a satellite's link to the hub: make fleet-link-c
 	@test -n "$(NODE)" || (echo "usage: make fleet-link-cut NODE=sat-1"; exit 1)
 	./hack/k3d/fleet.sh link-cut $(NODE)
 
-fleet-link-restore: ## Restore a satellite's link: make fleet-link-restore NODE=sat-1
+fleet-link-degrade: ## Latency and loss on a satellite's link: make fleet-link-degrade NODE=sat-1 [DELAY=800ms JITTER=200ms LOSS=20%]
+	@test -n "$(NODE)" || (echo "usage: make fleet-link-degrade NODE=sat-1 [DELAY=800ms JITTER=200ms LOSS=20%]"; exit 1)
+	./hack/k3d/fleet.sh link-degrade $(NODE) $(or $(DELAY),800ms) $(or $(JITTER),200ms) $(or $(LOSS),20%)
+
+fleet-link-throttle: ## Limit a satellite's link bandwidth: make fleet-link-throttle NODE=sat-1 RATE=32kbit
+	@test -n "$(NODE)" -a -n "$(RATE)" || (echo "usage: make fleet-link-throttle NODE=sat-1 RATE=32kbit"; exit 1)
+	./hack/k3d/fleet.sh link-throttle $(NODE) $(RATE)
+
+fleet-link-flap: ## Orbits, until Ctrl-C: make fleet-link-flap NODE=sat-1 UP=4m DOWN=6m
+	@test -n "$(NODE)" -a -n "$(UP)" -a -n "$(DOWN)" || (echo "usage: make fleet-link-flap NODE=sat-1 UP=4m DOWN=6m"; exit 1)
+	./hack/k3d/fleet.sh link-flap $(NODE) $(UP) $(DOWN)
+
+fleet-link-restore: ## Restore a satellite's link (no cut, no shaping): make fleet-link-restore NODE=sat-1
 	@test -n "$(NODE)" || (echo "usage: make fleet-link-restore NODE=sat-1"; exit 1)
 	./hack/k3d/fleet.sh link-restore $(NODE)
+
+test-linkchaos: ## Check the link shaping on throwaway containers (Docker, ifb module)
+	./hack/k3d/test-linkchaos.sh
 
 ##@ Infrastructure
 tf-fmt: ## Format Terraform
@@ -189,4 +204,5 @@ tf-destroy: ## Destroy everything — run after each demo session!
 
 .PHONY: help verify verify-go verify-tf verify-gitops verify-slo slo-generate verify-shell agent-test agent-lint agent-build dev-up dev-down logs desired status \
         link-cut link-blackhole link-restore link-degrade hub-up hub-down demo-apply demo-release demo-watch \
-        fleet-up fleet-down fleet-demo-apply fleet-release fleet-watch fleet-link-cut fleet-link-restore tf-fmt tf-plan tf-apply tf-destroy
+        fleet-up fleet-down fleet-demo-apply fleet-release fleet-watch fleet-link-cut fleet-link-restore \
+        fleet-link-degrade fleet-link-throttle fleet-link-flap test-linkchaos tf-fmt tf-plan tf-apply tf-destroy

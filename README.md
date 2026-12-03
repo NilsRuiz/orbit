@@ -149,6 +149,8 @@ make fleet-release VERSION=1.2.0
 make fleet-link-cut NODE=sat-1    # silent radio loss to the hub
 make fleet-release VERSION=1.3.0  # sat-1 is pending: the rollout waits for it if it is the canary
 make fleet-link-restore NODE=sat-1
+make fleet-link-degrade NODE=sat-1  # latency and loss; also fleet-link-throttle, fleet-link-flap
+make fleet-link-restore NODE=sat-1
 make fleet-down
 ```
 
