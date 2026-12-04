@@ -133,9 +133,9 @@ from heartbeats, so the rollout does not depend on it.
 
 Optional ([ADR-0016](../adr/0016-edge-nodes-on-a-second-provider.md)): without
 `scaleway_nodes`, the fleet stays on GCP and nothing below is needed, not even a Scaleway
-account. Not yet run end to end (#177): no timings. The first attempt (2026-12-04) brought
-the hub up in multi-cloud mode (public leaf port, TLS, allowlist) but the Scaleway
-instances kept rebooting (#191): read it before trying again.
+account. Run end to end on 2026-12-04 (#177); the timings below are from it. A first
+attempt that day, on `DEV1-S` instances, failed: they rebooted every few minutes and
+processes crashed (#191); `PLAY2-NANO`, the module's default since, ran without a reboot.
 
 **Once**:
 
@@ -179,19 +179,39 @@ kubectl --context $C get edgenodes   # sat-4, sat-5 Reachable, beside sat-1..3
 ```
 
 Follow a Scaleway node: `ssh root@<public_ip> tail -f /var/log/cloud-init-output.log`
-(the `scaleway_edge_nodes` Terraform output gives the addresses).
+(the `scaleway_edge_nodes` Terraform output gives the addresses). Its startup script runs
+from cloud-init's `scripts/per-boot`: at every boot, as on GCP.
+
+Measured: the Scaleway nodes finish their startup script about 12 min after `apply`
+(k3s, then waiting for the credentials), and join the hub through its public leaf port
+**within seconds of the hub's NATS being up**; their leaves measure a **~5.7 ms** round
+trip to the hub (GCP satellites: ~0.7 ms).
+
+**Apply a release once the Scaleway nodes are Reachable.** A Rollout that runs while its
+Fleet is still empty succeeds with 0 nodes and does not run again when they join (#193):
+on the hub's first sync, the Scaleway nodes register a minute or two after the Rollout
+ran. The first release pull request after that updates them.
 
 **Releases**: one Rollout, `payload`, on `constellation-gamma` (sat-4, sat-5) at first. A
 release to both providers is a pull request changing its `fleetRef` to `cross-cloud`
 (sat-1, sat-2, sat-4, sat-5) with the new `targetVersion`. Never add a second Rollout:
-two Rollouts on one node overwrite its desired state in turn.
+two Rollouts on one node overwrite its desired state in turn (#184).
+
+Measured (2026-12-04, from Flux applying the pull request):
+
+| Release | Waves | Result |
+|---|---|---|
+| `constellation-gamma` 1.3.0 (#194) | canary sat-5, then sat-4: Scaleway only | `Succeeded` 2/2 in **1 min 16 s**, as on GCP |
+| `cross-cloud` 1.4.0 (#195) | canary sat-5 (Scaleway), then sat-1, sat-2 (GCP) and sat-4 (Scaleway) together | `Succeeded` 4/4 in **1 min 21 s**; sat-3 (beta) untouched |
+| `cross-cloud` 6.6.6 (#196) | canary sat-5 (Scaleway) | rolled back by itself after 87 s, `Halted` at wave 0, the three others never received it; `RolloutHalted` 106 s after the halt; the `RolledBack` Event carries the agent's reason |
 
 **Teardown**: as below (the public leaf Service included); `terraform destroy` also deletes
 the Scaleway instances, their IPs and security group. Then check the Scaleway console
-(Instances, Flexible IPs) is empty.
+(Instances, Flexible IPs, Block Storage) is empty.
 
-**Cost**: two DEV1-S instances with their IPv4, about €0.03/h on Scaleway, plus about
-$0.025/h on GCP for the public leaf address.
+**Cost**: two `PLAY2-NANO` instances with their IPv4, about €0.064/h on Scaleway (list
+prices, 2026-12; a rise is announced for 2027-01-01), plus about $0.025/h on GCP for the
+public leaf address.
 
 ## Monitoring
 
@@ -277,3 +297,6 @@ network created by Google (free).
 | `kubectl delete pvc` never returns, the PVC stays `Terminating` | `nats-0` still mounts it (`kubernetes.io/pvc-protection`) | Ctrl-C (the deletion stays recorded), suspend the `nats` HelmRelease, delete the StatefulSet: the PVC goes once the pod has |
 | `kubectl`: `gke-gcloud-auth-plugin not found` | plugin missing, or `gcloud`'s directory not on `PATH` | install it; check `command -v gcloud` |
 | `kubectl` times out | your IP changed | update `master_authorized_cidrs`, `terraform apply` |
+| `upload-node-creds.sh` (Scaleway): `the host key of <ip> changed` | Scaleway gave a recreated node an address used before; `known_hosts` has the old node's key | `ssh-keygen -R <ip>` (the node was recreated: expected), then run the script again |
+| Scaleway apply: `insufficient permissions: write volume` | the IAM application's policy lacks `BlockStorageFullAccess` (the instances' root volume) | add it to the project-scoped rule, `plan` and `apply` again |
+| Scaleway nodes reboot every few minutes, `helm` segfaults, Flux crash-loops (SIGBUS) | seen on `DEV1-S` (#191), cause unknown | use `PLAY2-NANO` (the default) |
