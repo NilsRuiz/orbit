@@ -369,19 +369,36 @@ func desiredOf(t *testing.T, kv jetstream.KeyValue, node string) (desired.Value,
 	return v, true
 }
 
-func eventReasons(rec *events.FakeRecorder) []string {
+// recordedEvents drains the recorder: each event as "<type> <reason> <note>".
+func recordedEvents(rec *events.FakeRecorder) []string {
 	var out []string
 	for {
 		select {
 		case e := <-rec.Events:
-			f := strings.Fields(e)
-			if len(f) >= 2 {
-				out = append(out, f[1])
-			}
+			out = append(out, e)
 		default:
 			return out
 		}
 	}
+}
+
+func eventReasons(rec *events.FakeRecorder) []string {
+	return reasonsOf(recordedEvents(rec))
+}
+
+func reasonsOf(evs []string) []string {
+	var out []string
+	for _, e := range evs {
+		if f := strings.Fields(e); len(f) >= 2 {
+			out = append(out, f[1])
+		}
+	}
+	return out
+}
+
+// containsText reports whether one of the events' text contains s.
+func containsText(evs []string, s string) bool {
+	return slices.ContainsFunc(evs, func(e string) bool { return strings.Contains(e, s) })
 }
 
 func phaseIs(p fleetv1alpha1.RolloutPhase) func(fleetv1alpha1.RolloutStatus) bool {
@@ -407,11 +424,22 @@ func TestRolloutGoodVersionSucceeds(t *testing.T) {
 			t.Errorf("desired state of %s = %+v", n, v)
 		}
 	}
-	reasons := eventReasons(rec)
+	evs := recordedEvents(rec)
+	reasons := reasonsOf(evs)
 	for _, want := range []string{"WaveStarted", "WavePromoted", "Succeeded"} {
 		if !slices.Contains(reasons, want) {
 			t.Errorf("events %v, want %s", reasons, want)
 		}
+	}
+	// Messages count waves from 1 (status.currentWave stays an index from 0).
+	for _, want := range []string{"Wave 1 of 3 started", "Wave 3 of 3 started", "Wave 1 passed the health gate",
+		"Wave 2 passed the health gate"} {
+		if !containsText(evs, want) {
+			t.Errorf("events %v, want one with %q", evs, want)
+		}
+	}
+	if containsText(evs, "Wave 0") {
+		t.Errorf("events %v: a wave numbered 0", evs)
 	}
 }
 
@@ -445,6 +473,10 @@ func TestRolloutBadVersionHaltsAtFirstWave(t *testing.T) {
 	}
 	if reasons := eventReasons(rec); !slices.Contains(reasons, "Halted") {
 		t.Errorf("events %v, want Halted", reasons)
+	}
+	if c := meta.FindStatusCondition(s.Conditions, fleetv1alpha1.RolloutReady); c == nil ||
+		!strings.HasPrefix(c.Message, "wave 1 failed the health gate") {
+		t.Errorf("Ready = %+v, want a message starting with %q", c, "wave 1 failed the health gate")
 	}
 }
 
@@ -486,12 +518,15 @@ func TestRolloutUnreachableNodeStaysPending(t *testing.T) {
 
 func TestRolloutPauseHoldsAndResumes(t *testing.T) {
 	kv := startKV(t)
-	startRolloutManager(t, kv)
+	rec := startRolloutManager(t, kv)
 	startSimAgents(t, kv)
 	fleet, nodes := fleetWithNodes(t, 3)
 	createRollout(t, "paused", fleet, "1.1.0", []int32{50, 100}, true)
 
 	waitRollout(t, "paused", "Paused", phaseIs(fleetv1alpha1.RolloutPaused))
+	if evs := recordedEvents(rec); !containsText(evs, "Promotion paused at wave 1 (spec.paused)") {
+		t.Errorf("events %v, want the pause at wave 1", evs)
+	}
 	time.Sleep(500 * time.Millisecond)
 	for _, n := range nodes {
 		if v, ok := desiredOf(t, kv, n); ok {

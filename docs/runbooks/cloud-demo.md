@@ -113,7 +113,7 @@ count as stuck past the gate timeout and halt a good release.
 Then release `1.3.0`. What happens depends on the wave sat-1 is in (a stable draw per
 rollout):
 
-- **sat-1 is the canary** (the first run): the rollout **waits** (`wave 0: … 1 pending`).
+- **sat-1 is the canary** (the first run): the rollout **waits** (`wave 1: … 1 pending`).
   Promoting would deploy to the fleet with no evidence, failing would treat being out of
   range as being broken (`EvaluateGate`). Nothing else moves. Preferring canaries in
   range: #121.
