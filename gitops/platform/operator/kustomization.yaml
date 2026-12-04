@@ -8,7 +8,9 @@ resources:
 images:
   - name: controller
     newName: ghcr.io/nilsruiz/orbit-operator
-    newTag: "0.4.0" # >= 0.4.0: orders agent messages by sequence, needed by agents >= 0.7.0 (ADR-0015)
+    # >= 0.4.0: orders agent messages by sequence, needed by agents >= 0.7.0 (ADR-0015).
+    # >= 0.6.0: provider and constellation on orbit_edgenode_info (the Demo dashboard).
+    newTag: "0.6.0"
 patches:
   - target:
       kind: Deployment
