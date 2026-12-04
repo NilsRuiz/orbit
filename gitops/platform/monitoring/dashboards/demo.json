@@ -11,7 +11,7 @@
   "graphTooltip": 1,
   "refresh": "5s",
   "time": {
-    "from": "now-15m",
+    "from": "now-10m",
     "to": "now"
   },
   "templating": {
@@ -241,7 +241,8 @@
       "options": {
         "legend": {
           "displayMode": "list",
-          "placement": "right"
+          "placement": "bottom",
+          "showLegend": true
         },
         "tooltip": {
           "mode": "multi",

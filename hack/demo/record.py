@@ -103,7 +103,7 @@ def main() -> int:
         ttyd_port = free_port()
         procs.append(start("ttyd", [
             "ttyd", "--port", str(ttyd_port), "--interface", "127.0.0.1", "--once",
-            "-t", "fontSize=14", "-t", "fontFamily=DejaVu Sans Mono, monospace",
+            "-t", "fontSize=16", "-t", "fontFamily=DejaVu Sans Mono, monospace",
             "-t", f"theme={json.dumps(TTYD_THEME)}", "-t", "disableLeaveAlert=true",
             "-t", "disableResizeOverlay=true",
             sys.executable, str(HERE / "dashboard.py"), "--watch", args.version], ttyd_port, out, env))
@@ -128,7 +128,7 @@ def main() -> int:
                                                                 "password": password})
             if not login.ok:
                 raise RuntimeError(f"Grafana login failed: HTTP {login.status}")
-            gpage.goto(f"{grafana}/d/orbit-demo/orbit-demo?kiosk&_dash.hideTimePicker&_dash.hideVariables&theme=dark&refresh=5s&from=now-15m&to=now")
+            gpage.goto(f"{grafana}/d/orbit-demo/orbit-demo?kiosk&_dash.hideTimePicker&_dash.hideVariables&theme=dark&refresh=5s&from=now-10m&to=now")
             pages["terminal"][1].goto(f"http://127.0.0.1:{ttyd_port}/")
             meta["t_ready"] = time.time()
             log(f"filming: merge the pull request releasing {args.version} now")

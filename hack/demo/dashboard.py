@@ -19,6 +19,7 @@ import os
 import re
 import subprocess
 import sys
+import textwrap
 import time
 
 ROLLOUT = "payload"
@@ -28,7 +29,7 @@ EVENT_REASONS = {
     "WaveStarted", "WavePromoted", "Succeeded", "Halted", "Paused",
     "RolledBack", "ContactLost", "ContactRestored",
 }
-WIDTH = 92
+WIDTH = 84
 
 CLOUDS = {"gcp": "GCP", "scaleway": "Scaleway"}
 
@@ -185,11 +186,14 @@ def render(target: str, state: dict) -> str:
     rollout = state.get("rollout")
     headline, detail = narrate(target, rollout, nodes)
     title = f" {BOLD}ORBIT{RESET}{GREY} · GitOps fleet management · one fleet, two clouds{RESET}"
-    out = [title, f"{GREY}{'─' * WIDTH}{RESET}", f" {BOLD}{YELLOW}▶{RESET} {BOLD}{headline}{RESET}"]
-    out.append(f"   {GREY}{detail}{RESET}" if detail else "")
+    out = [title, f"{GREY}{'─' * WIDTH}{RESET}"]
+    # The narration wraps under its marker rather than overflowing the recording.
+    for i, line in enumerate(textwrap.wrap(headline, WIDTH - 3)):
+        out.append(f" {BOLD}{YELLOW}▶{RESET} {BOLD}{line}{RESET}" if i == 0 else f"   {BOLD}{line}{RESET}")
+    out += [f"   {GREY}{line}{RESET}" for line in textwrap.wrap(detail, WIDTH - 3)] or [""]
     out += ["", " " + rollout_line(target, rollout), ""]
 
-    cols = [(" SATELLITE", 11), ("CLOUD", 11), ("CONSTELLATION", 15), ("VERSION", 10), ("STATE", 16), ("LINK", 14)]
+    cols = [(" SATELLITE", 11), ("CLOUD", 11), ("CONSTELLATION", 15), ("VERSION", 9), ("STATE", 15), ("LINK", 12)]
     out.append(f"{GREY}" + "".join(pad(h, w) for h, w in cols) + f"{RESET}")
     for n in nodes:
         st = n.get("status", {})

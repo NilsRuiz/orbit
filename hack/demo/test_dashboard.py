@@ -78,6 +78,15 @@ class Render(unittest.TestCase):
         self.assertIn("☁ —", next(line for line in lines if line.startswith(" sat-3")))
         self.assertTrue(all(len(line) <= d.WIDTH for line in lines), "a line overflows the recording")
 
+    def test_every_narration_fits_the_recording(self):
+        run = [node("sat-4", "scaleway", phase="rolled-back", rid=RID), node("sat-5", "scaleway", rid=RID),
+               node("sat-1", "gcp", rid=RID)]
+        for ro in (None, rollout(status_target="1.3.0"), rollout(wave=0), rollout(wave=1),
+                   rollout(phase="Succeeded"), rollout(phase="Halted"), rollout(phase="Paused")):
+            out = plain(d.render("1.4.0", {"nodes": run, "rollout": ro, "rtts": {}, "events": []}))
+            too_long = [line for line in out.splitlines() if len(line) > d.WIDTH]
+            self.assertEqual(too_long, [], (ro or {}).get("status"))
+
     def test_events_are_shown_newest_last_and_truncated(self):
         t = dt.datetime(2026, 12, 4, 18, 41, 2, tzinfo=dt.timezone.utc)
         events = [{"time": t, "type": "Warning", "reason": "RolledBack", "object": "sat-4", "note": "x" * 200}]
