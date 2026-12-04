@@ -9,6 +9,8 @@ modules/
   gke-hub/        zonal GKE Standard cluster + spot node pool + least-privilege SA
   edge-node/      N spot VMs running k3s that join the fleet on their own: one service
                   account and one Secret Manager secret per node
+                  Both edge modules label their nodes orbit.io/provider (gcp, scaleway):
+                  set by the module, never by the caller, for Fleets to select on
   edge-node-scaleway/  the same nodes on Scaleway (ADR-0016): same common variables
                   (nodes, hub_leaf_url, leaf_ca_cert, k3s_version, gitops_*) and nodes
                   output; credentials copied over SSH; no data source, so with no node

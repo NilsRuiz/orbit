@@ -92,8 +92,10 @@ resource "google_compute_instance" "node" {
 
   # Shared with the other providers' edge modules (ADR-0016): only the credentials step differs.
   metadata_startup_script = templatefile("${path.module}/../../templates/edge-startup.sh.tftpl", {
-    node_id      = each.key
-    node_labels  = join(",", [for k, v in each.value.labels : "${k}=${v}"])
+    node_id = each.key
+    # orbit.io/provider is set here, after the caller's labels: it always says where the
+    # node runs, and Fleets may select on it.
+    node_labels  = join(",", [for k, v in merge(each.value.labels, { "orbit.io/provider" = "gcp" }) : "${k}=${v}"])
     k3s_version  = var.k3s_version
     hub_leaf_url = var.hub_leaf_url
     leaf_ca_cert = trimspace(var.leaf_ca_cert)
