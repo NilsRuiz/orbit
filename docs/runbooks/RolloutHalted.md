@@ -14,10 +14,13 @@ The fleet runs the previous version and waits for a release that fixes it.
 ```bash
 kubectl get rollout <rollout> -o wide
 kubectl get rollout <rollout> -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}'
-# wave 0 failed the health gate: 1 failed, 0 stuck past the timeout, ...
+# wave 1 failed the health gate: 1 failed, 0 stuck past the timeout, ...
 kubectl get edgenodes                               # the failed nodes: rolled-back
 kubectl describe edgenode <node>                    # Event RolledBack, with the agent's reason
 ```
+
+Messages and Events count waves from 1; the `Wave` column (`status.currentWave`) is the
+wave's index, from 0: `Wave 0` is the message's "wave 1", the canary.
 
 - **`failed`**: the node rolled back: the version is unhealthy (the Event says why, e.g.
   the Deployment never became ready).
