@@ -6,8 +6,8 @@ kind: Rollout
 metadata:
   name: payload
 spec:
-  fleetRef: constellation-gamma
-  targetVersion: "1.3.0"
+  fleetRef: cross-cloud
+  targetVersion: "1.4.0"
   waves:
     # On gamma: one canary out of two; on cross-cloud: one out of four.
     - percent: 25
