@@ -49,7 +49,7 @@ run "startup_script_gets_the_node_values" {
     error_message = "NODE_ID not rendered."
   }
   assert {
-    condition     = strcontains(google_compute_instance.node["sat-2"].metadata_startup_script, "NODE_LABELS=\"orbit.io/constellation=beta,orbit.io/plane=2\"")
+    condition     = strcontains(google_compute_instance.node["sat-2"].metadata_startup_script, "NODE_LABELS=\"orbit.io/constellation=beta,orbit.io/plane=2,orbit.io/provider=gcp\"")
     error_message = "NODE_LABELS must be the node's labels as k=v, comma-separated (ORBIT_NODE_LABELS)."
   }
   assert {
@@ -120,5 +120,20 @@ run "credentials_come_from_secret_manager" {
   assert {
     condition     = !strcontains(google_compute_instance.node["sat-1"].metadata_startup_script, "CREDS_FILE")
     error_message = "No copied-file credentials step on GCP."
+  }
+}
+
+# The module says where the node runs: a caller's orbit.io/provider is overridden.
+run "provider_label_is_set_by_the_module" {
+  command = apply
+
+  variables {
+    nodes = {
+      sat-1 = { labels = { "orbit.io/provider" = "scaleway" } }
+    }
+  }
+  assert {
+    condition     = strcontains(google_compute_instance.node["sat-1"].metadata_startup_script, "NODE_LABELS=\"orbit.io/provider=gcp\"")
+    error_message = "orbit.io/provider must be gcp, whatever the caller says."
   }
 }

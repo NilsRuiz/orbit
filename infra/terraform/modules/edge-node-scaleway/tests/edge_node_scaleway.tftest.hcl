@@ -83,7 +83,7 @@ run "startup_script_gets_the_node_values" {
     error_message = "NODE_ID not rendered."
   }
   assert {
-    condition     = strcontains(yamldecode(scaleway_instance_server.node["sat-4"].user_data["cloud-init"]).write_files[0].content, "NODE_LABELS=\"orbit.io/constellation=gamma\"")
+    condition     = strcontains(yamldecode(scaleway_instance_server.node["sat-4"].user_data["cloud-init"]).write_files[0].content, "NODE_LABELS=\"orbit.io/constellation=gamma,orbit.io/provider=scaleway\"")
     error_message = "NODE_LABELS not rendered."
   }
   assert {
@@ -168,5 +168,20 @@ run "startup_script_runs_at_every_boot" {
   assert {
     condition     = startswith(yamldecode(scaleway_instance_server.node["sat-4"].user_data["cloud-init"]).write_files[0].content, "#!/usr/bin/env bash")
     error_message = "The installed file must be the shared startup script."
+  }
+}
+
+# The module says where the node runs: a caller's orbit.io/provider is overridden.
+run "provider_label_is_set_by_the_module" {
+  command = apply
+
+  variables {
+    nodes = {
+      sat-4 = { labels = { "orbit.io/provider" = "gcp" } }
+    }
+  }
+  assert {
+    condition     = strcontains(yamldecode(scaleway_instance_server.node["sat-4"].user_data["cloud-init"]).write_files[0].content, "NODE_LABELS=\"orbit.io/provider=scaleway\"")
+    error_message = "orbit.io/provider must be scaleway, whatever the caller says."
   }
 }
