@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.0](https://github.com/NilsRuiz/orbit/compare/agent-v0.7.0...agent-v0.8.0) (2026-12-03)
+
+
+### Features
+
+* **agent:** issue the leaf port's TLS certificates with orbit-creds ([#179](https://github.com/NilsRuiz/orbit/issues/179)) ([45920a7](https://github.com/NilsRuiz/orbit/commit/45920a7faab3af2453e788061c419be3c71059a0)), closes [#174](https://github.com/NilsRuiz/orbit/issues/174)
+* **gitops:** require TLS on the hub's leaf port, on every fleet ([#181](https://github.com/NilsRuiz/orbit/issues/181)) ([37f4b9e](https://github.com/NilsRuiz/orbit/commit/37f4b9ec7050f75454d346b7fed4bce6f62b90d2))
+
 ## [0.7.0](https://github.com/NilsRuiz/orbit/compare/agent-v0.6.0...agent-v0.7.0) (2026-12-03)
 
 
