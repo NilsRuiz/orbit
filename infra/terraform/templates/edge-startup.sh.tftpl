@@ -8,9 +8,10 @@
 #      Manager with the VM's own service account on GCP, or from a file copied over SSH
 #      elsewhere; and the nats-leaf-ca ConfigMap, the leaf CA's public certificate;
 #   4. the single bootstrap apply of gitops/clusters/edge/flux-system.
-# Every step is idempotent. On GCP it runs at every boot (spot VMs are preempted and
-# restarted; logs: journalctl -u google-startup-scripts); through cloud-init (Scaleway) at
-# the first boot only (logs: /var/log/cloud-init-output.log), k3s and Flux restart alone.
+# It runs at every boot, and every step is idempotent: on GCP as the startup script (spot VMs
+# are preempted and restarted; logs: journalctl -u google-startup-scripts), on Scaleway from
+# cloud-init's scripts/per-boot (logs: /var/log/cloud-init-output.log). An instance rebooted
+# mid-way finishes at its next boot (#191).
 set -euo pipefail
 
 log() { echo "orbit-edge: $*"; }
