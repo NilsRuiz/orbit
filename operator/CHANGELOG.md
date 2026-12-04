@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.0](https://github.com/NilsRuiz/orbit/compare/operator-v0.5.0...operator-v0.6.0) (2026-12-04)
+
+
+### Features
+
+* **operator:** add provider and constellation to orbit_edgenode_info ([#201](https://github.com/NilsRuiz/orbit/issues/201)) ([10043e8](https://github.com/NilsRuiz/orbit/commit/10043e8c488bde3b00c9f2d50c780973e2125b10))
+
+
+### Bug Fixes
+
+* **operator:** count waves from 1 in rollout messages and Events ([#204](https://github.com/NilsRuiz/orbit/issues/204)) ([657943f](https://github.com/NilsRuiz/orbit/commit/657943ff9d411a929481f4b2075eb8f2450421d5))
+
 ## [0.5.0](https://github.com/NilsRuiz/orbit/compare/operator-v0.4.0...operator-v0.5.0) (2026-12-04)
 
 
