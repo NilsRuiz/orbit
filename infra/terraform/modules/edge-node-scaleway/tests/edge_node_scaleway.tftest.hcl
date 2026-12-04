@@ -47,8 +47,8 @@ run "each_node_has_its_own_ip_and_type" {
     error_message = "Nodes must not share an IP: the hub's allowlist is per node."
   }
   assert {
-    condition     = scaleway_instance_server.node["sat-4"].type == "DEV1-S" && scaleway_instance_server.node["sat-5"].type == "DEV1-M"
-    error_message = "The default type is DEV1-S; a node may override it."
+    condition     = scaleway_instance_server.node["sat-4"].type == "PLAY2-NANO" && scaleway_instance_server.node["sat-5"].type == "DEV1-M"
+    error_message = "The default type is PLAY2-NANO (#191); a node may override it."
   }
   assert {
     condition     = scaleway_instance_server.node["sat-4"].image == "debian_bookworm"

@@ -65,9 +65,9 @@ variable "zone" {
 }
 
 variable "commercial_type" {
-  description = "Default instance type. DEV1-S (2 vCPU, 2 GB): k3s, Flux, the leaf NATS, the agent and the payload need about the 2 GB of the GCP satellites' e2-small; STARDUST1-S (1 GB) is too small."
+  description = "Default instance type. PLAY2-NANO (2 vCPU AMD EPYC, 4 GB): ran the 2026-12-04 session without a reboot. DEV1-S (2 GB) rebooted every few minutes and crashed processes (#191, cause unknown); STARDUST1-S (1 GB) is too small for k3s, Flux, the leaf NATS, the agent and the payload."
   type        = string
-  default     = "DEV1-S"
+  default     = "PLAY2-NANO"
 }
 
 variable "image" {

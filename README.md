@@ -211,7 +211,8 @@ make dev-down
 - [x] **Phase 5** — Chaos: link cuts / latency / bandwidth, a written postmortem
   ([experiments](docs/chaos/2026-12-link-chaos.md),
   [postmortem](docs/postmortems/2026-12-03-cut-while-verifying.md))
-- [ ] **Phase 6** — Second provider for edge nodes (Scaleway) behind the same module interface
+- [x] **Phase 6** — Second provider for edge nodes (Scaleway) behind the same module interface
+  ([multi-cloud demo](docs/runbooks/cloud-demo.md#multi-cloud-satellites-on-scaleway))
 
 ## Contributing
 

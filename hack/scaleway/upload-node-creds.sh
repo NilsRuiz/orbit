@@ -36,6 +36,22 @@ dest=/etc/orbit/nats-creds # the edge-node-scaleway module's creds_file
 # The command is expanded here, on purpose ($dest).
 remote() { ssh -n "${ssh_opts[@]}" "root@$1" "$2"; }
 
+# wait_ssh <node> <ip>: until SSH answers. A changed host key is not transient: say so and
+# stop (a recreated node that got an address used before). Other errors are shown as they
+# come (the instance booting, SSH not up yet).
+wait_ssh() {
+  local node=$1 ip=$2 err
+  until err=$(remote "$ip" true 2>&1); do
+    if grep -q "REMOTE HOST IDENTIFICATION HAS CHANGED" <<<"$err"; then
+      echo "$node: the host key of $ip changed. If $node was recreated (an apply after a" >&2
+      echo "  destroy), forget the old key and run this script again: ssh-keygen -R $ip" >&2
+      exit 1
+    fi
+    log "$node ($ip): SSH not ready: $(tail -n 1 <<<"$err")"
+    sleep 10
+  done
+}
+
 nodes=$("${tf[@]}" output -json scaleway_edge_nodes | jq -r 'to_entries[] | "\(.key) \(.value.public_ip)"')
 if [ -z "$nodes" ]; then
   log "no Scaleway edge node (envs/dev scaleway_nodes is empty): nothing to do"
@@ -44,7 +60,7 @@ fi
 
 while read -r node ip; do
   log "$node ($ip): waiting for SSH"
-  until remote "$ip" true 2>/dev/null; do sleep 10; done
+  wait_ssh "$node" "$ip"
   # Joined already: the startup script removed the file once the Secret was made.
   if remote "$ip" "k3s kubectl -n nats get secret nats-leaf-creds" >/dev/null 2>&1; then
     log "$node: already has its credentials, kept"
