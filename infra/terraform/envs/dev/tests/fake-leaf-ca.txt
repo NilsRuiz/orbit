@@ -1,0 +1,3 @@
+-----BEGIN CERTIFICATE-----
+Not a real certificate: a fixture for tests/plan.tftest.hcl (the CA is not used at plan).
+-----END CERTIFICATE-----

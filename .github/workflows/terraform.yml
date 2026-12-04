@@ -24,7 +24,7 @@ jobs:
           done
       - name: terraform test (offline, mock provider)
         run: |
-          for d in infra/terraform/modules/*; do
+          for d in infra/terraform/modules/* infra/terraform/envs/*; do
             [ -d "$d/tests" ] || continue
             echo "::group::$d"
             terraform -chdir="$d" test
@@ -61,6 +61,8 @@ jobs:
       - run: terraform init -input=false -backend-config="bucket=${{ vars.GCP_STATE_BUCKET }}"
       - id: plan
         run: |
+          # pipefail: without it the pipeline's status is tee's, and a failed plan passed.
+          set -o pipefail
           terraform plan -input=false -no-color -lock=false \
             -var project_id=${{ vars.GCP_PROJECT_ID }} \
             -var github_repository=${{ github.repository }} | tee plan.txt

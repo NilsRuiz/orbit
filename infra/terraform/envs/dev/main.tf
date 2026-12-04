@@ -90,11 +90,13 @@ module "edge" {
 module "edge_scaleway" {
   source = "../../modules/edge-node-scaleway"
 
-  name_prefix       = "orbit-dev"
-  nodes             = var.scaleway_nodes
-  zone              = var.scaleway_zone
-  k3s_version       = var.k3s_version
-  hub_leaf_url      = "nats-leaf://${coalesce(module.network.hub_leaf_public_ip, "")}:7422"
+  name_prefix = "orbit-dev"
+  nodes       = var.scaleway_nodes
+  zone        = var.scaleway_zone
+  k3s_version = var.k3s_version
+  # Null without satellites outside GCP: then this module creates nothing and the URL is
+  # unused. Not coalesce(): it rejects "" as well as null, and fails.
+  hub_leaf_url      = "nats-leaf://${module.network.hub_leaf_public_ip == null ? "" : module.network.hub_leaf_public_ip}:7422"
   leaf_ca_cert      = local.leaf_ca_cert
   gitops_repo       = var.github_repository
   gitops_ref        = var.gitops_ref
