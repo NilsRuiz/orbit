@@ -7,9 +7,14 @@
 mock_provider "google" {}
 mock_provider "scaleway" {}
 
+# Every input the tests rely on is set here: terraform test also reads a local
+# terraform.tfvars, which must not change the outcome.
 variables {
-  project_id        = "orbit-test"
-  github_repository = "NilsRuiz/orbit"
+  project_id          = "orbit-test"
+  github_repository   = "NilsRuiz/orbit"
+  leaf_ca_cert_file   = "tests/fake-leaf-ca.txt"
+  edge_external_cidrs = []
+  scaleway_nodes      = {}
 }
 
 # The default: no Scaleway node, no public leaf port. It once failed on coalesce(null, "")
