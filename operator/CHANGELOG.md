@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/NilsRuiz/orbit/compare/operator-v0.4.0...operator-v0.5.0) (2026-12-04)
+
+
+### Features
+
+* **infra:** the dev environment runs a fleet across GCP and Scaleway ([#185](https://github.com/NilsRuiz/orbit/issues/185)) ([1e06037](https://github.com/NilsRuiz/orbit/commit/1e060379385aff594d3b81ae28d341f30d3eb008)), closes [#176](https://github.com/NilsRuiz/orbit/issues/176)
+
 ## [0.4.0](https://github.com/NilsRuiz/orbit/compare/operator-v0.3.1...operator-v0.4.0) (2026-12-03)
 
 
