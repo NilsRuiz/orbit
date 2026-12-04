@@ -149,7 +149,7 @@ processes crashed (#191); `PLAY2-NANO`, the module's default since, ran without 
 - An API key for that application (shown once: keep the secret key in a password manager).
 - Your SSH public key, and a consumption alert in the console (Billing), as the GCP budget.
 
-In the shell that runs Terraform (never in a file):
+In the shell that runs Terraform:
 
 ```bash
 export SCW_ACCESS_KEY=… SCW_SECRET_KEY=… SCW_DEFAULT_PROJECT_ID=…
