@@ -162,7 +162,7 @@ func (x *rolloutRun) reconcile(ctx context.Context) (ctrl.Result, error) {
 				return ctrl.Result{}, nil
 			}
 			if wait := x.st.SoakUntil.Sub(x.now); wait > 0 {
-				x.progressing(fleetv1alpha1.ReasonProgressing, fmt.Sprintf("wave %d passed, soaking until the next wave", cur))
+				x.progressing(fleetv1alpha1.ReasonProgressing, fmt.Sprintf("wave %d passed, soaking until the next wave", waveNumber(cur)))
 				return ctrl.Result{RequeueAfter: wait}, nil
 			}
 			x.st.SoakUntil = nil
@@ -187,7 +187,7 @@ func (x *rolloutRun) reconcile(ctx context.Context) (ctrl.Result, error) {
 		}
 
 		if gate.Decision == rollout.Wait {
-			x.progressing(fleetv1alpha1.ReasonProgressing, fmt.Sprintf("wave %d: waiting for %d nodes in progress, %d pending", cur, gate.InProgress, gate.Pending))
+			x.progressing(fleetv1alpha1.ReasonProgressing, fmt.Sprintf("wave %d: waiting for %d nodes in progress, %d pending", waveNumber(cur), gate.InProgress, gate.Pending))
 			if wakeAt.IsZero() {
 				return ctrl.Result{}, nil // only pending nodes: their EdgeNode changes wake us
 			}
@@ -197,7 +197,7 @@ func (x *rolloutRun) reconcile(ctx context.Context) (ctrl.Result, error) {
 		// Promote.
 		if cur < last {
 			x.event(corev1.EventTypeNormal, "WavePromoted", "Promote", "Wave %d passed the health gate: %d updated, %d failed, %d pending",
-				cur, gate.Succeeded, gate.Failed, gate.Pending)
+				waveNumber(cur), gate.Succeeded, gate.Failed, gate.Pending)
 			pause := time.Duration(0)
 			if p := spec.Waves[cur].PauseFor; p != nil {
 				pause = p.Duration
@@ -251,8 +251,12 @@ func (x *rolloutRun) startWave(cur int, plan [][]string) {
 	x.st.Phase = fleetv1alpha1.RolloutProgressing
 	x.st.WaveStartTime = &metav1.Time{Time: x.now}
 	x.event(corev1.EventTypeNormal, "WaveStarted", "Start", "Wave %d of %d started: %d nodes to %s",
-		cur, len(plan), len(plan[cur]), x.ro.Spec.TargetVersion)
+		waveNumber(cur), len(plan), len(plan[cur]), x.ro.Spec.TargetVersion)
 }
+
+// waveNumber is how messages name a wave: from 1, as the README and the runbooks count
+// them. status.currentWave and the logs keep the index from 0.
+func waveNumber[T ~int | ~int32](index T) T { return index + 1 }
 
 // startedNodes lists the nodes of waves 0..cur: the gate is cumulative (internal/rollout).
 func startedNodes(plan [][]string, cur int) []string {
@@ -372,7 +376,7 @@ func (x *rolloutRun) halt(ctx context.Context, wave []string, gate rollout.Gate)
 	}
 	cur := x.st.CurrentWave
 	msg := fmt.Sprintf("wave %d failed the health gate: %d failed, %d stuck past the timeout, %d updated, %d in progress; %d nodes reverted",
-		cur, gate.Failed, gate.Stuck, gate.Succeeded, gate.InProgress, reverted)
+		waveNumber(cur), gate.Failed, gate.Stuck, gate.Succeeded, gate.InProgress, reverted)
 	x.st.Phase = fleetv1alpha1.RolloutHalted
 	x.st.SoakUntil = nil
 	x.setReady(metav1.ConditionFalse, fleetv1alpha1.ReasonGateFailed, msg)
@@ -384,7 +388,7 @@ func (x *rolloutRun) halt(ctx context.Context, wave []string, gate rollout.Gate)
 
 func (x *rolloutRun) paused() {
 	if x.st.Phase != fleetv1alpha1.RolloutPaused {
-		x.event(corev1.EventTypeNormal, "Paused", "Pause", "Promotion paused at wave %d (spec.paused)", x.st.CurrentWave)
+		x.event(corev1.EventTypeNormal, "Paused", "Pause", "Promotion paused at wave %d (spec.paused)", waveNumber(x.st.CurrentWave))
 	}
 	x.st.Phase = fleetv1alpha1.RolloutPaused
 	x.setReady(metav1.ConditionFalse, fleetv1alpha1.ReasonPaused, "spec.paused: no promotion, no new desired states")
