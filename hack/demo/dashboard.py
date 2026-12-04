@@ -167,7 +167,7 @@ def rollout_line(target: str, rollout: dict | None) -> str:
             f"{GREY}… {st.get('pending', 0)}{RESET}")
 
 
-def event_rows(events: list[dict], limit: int = 6) -> list[str]:
+def event_rows(events: list[dict], limit: int = 12) -> list[str]:
     rows = []
     for e in events[-limit:]:
         color = RED if e["type"] == "Warning" else TEAL

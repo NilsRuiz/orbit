@@ -33,7 +33,6 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 TERM_SIZE = {"width": 840, "height": 720}
 GRAFANA_SIZE = {"width": 860, "height": 720}
-TTYD_PORT, GRAFANA_PORT = 7681, 3000
 # Catppuccin Mocha, as dashboard.py's colours expect.
 TTYD_THEME = {"background": "#1e1e2e", "foreground": "#cdd6f4", "cursor": "#1e1e2e"}
 
@@ -42,14 +41,32 @@ def log(msg: str) -> None:
     print(f"[record {time.strftime('%H:%M:%S')}] {msg}", file=sys.stderr, flush=True)
 
 
-def wait_port(port: int, timeout: float = 30) -> None:
+def free_port() -> int:
+    """A port nothing listens on. Never a fixed one: another local service may hold it
+    (Ubuntu's ttyd package starts a login terminal on 7681)."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def start(name: str, cmd: list[str], port: int, out: Path, env: dict | None = None,
+          timeout: float = 30) -> subprocess.Popen:
+    """Starts a local server and waits until *it* listens on port. Its output goes to
+    out/<name>.log, quoted if it exits first."""
+    logfile = out / f"{name}.log"
+    with logfile.open("w") as errors:
+        proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=errors)
     end = time.time() + timeout
     while time.time() < end:
+        if proc.poll() is not None:
+            tail = "\n".join(logfile.read_text().splitlines()[-5:])
+            raise RuntimeError(f"{name} exited ({proc.returncode}):\n{tail}")
         with socket.socket() as s:
             if s.connect_ex(("127.0.0.1", port)) == 0:
-                return
+                return proc
         time.sleep(0.3)
-    raise RuntimeError(f"nothing listens on 127.0.0.1:{port} after {timeout:.0f}s")
+    proc.terminate()
+    raise RuntimeError(f"{name} does not listen on 127.0.0.1:{port} after {timeout:.0f}s (see {logfile})")
 
 
 def rollout(ctx: str) -> dict:
@@ -80,24 +97,23 @@ def main() -> int:
 
     env = {**os.environ, "HUB_CONTEXT": ctx}
     env.pop("GRAFANA_PASSWORD")  # the terminal side never needs it
-    procs = [subprocess.Popen(
-        ["ttyd", "--port", str(TTYD_PORT), "--interface", "127.0.0.1", "--once",
-         "-t", "fontSize=14", "-t", "fontFamily=DejaVu Sans Mono, monospace",
-         "-t", f"theme={json.dumps(TTYD_THEME)}", "-t", "disableLeaveAlert=true", "-t", "disableResizeOverlay=true",
-         sys.executable, str(HERE / "dashboard.py"), "--watch", args.version],
-        env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)]
-    grafana = os.environ.get("GRAFANA_URL")
-    if not grafana:
-        procs.append(subprocess.Popen(
-            ["kubectl", "--context", ctx, "-n", "monitoring", "port-forward",
-             "svc/kube-prometheus-stack-grafana", f"{GRAFANA_PORT}:80"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-        grafana = f"http://127.0.0.1:{GRAFANA_PORT}"
     meta: dict = {"version": args.version, "hub": ctx}
+    procs: list[subprocess.Popen] = []
     try:
-        wait_port(TTYD_PORT)
-        if grafana.startswith("http://127.0.0.1"):
-            wait_port(GRAFANA_PORT)
+        ttyd_port = free_port()
+        procs.append(start("ttyd", [
+            "ttyd", "--port", str(ttyd_port), "--interface", "127.0.0.1", "--once",
+            "-t", "fontSize=14", "-t", "fontFamily=DejaVu Sans Mono, monospace",
+            "-t", f"theme={json.dumps(TTYD_THEME)}", "-t", "disableLeaveAlert=true",
+            "-t", "disableResizeOverlay=true",
+            sys.executable, str(HERE / "dashboard.py"), "--watch", args.version], ttyd_port, out, env))
+        grafana = os.environ.get("GRAFANA_URL")
+        if not grafana:
+            gport = free_port()
+            procs.append(start("port-forward", [
+                "kubectl", "--context", ctx, "-n", "monitoring", "port-forward",
+                "svc/kube-prometheus-stack-grafana", f"{gport}:80"], gport, out))
+            grafana = f"http://127.0.0.1:{gport}"
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
             pages = {}
@@ -112,8 +128,8 @@ def main() -> int:
                                                                 "password": password})
             if not login.ok:
                 raise RuntimeError(f"Grafana login failed: HTTP {login.status}")
-            gpage.goto(f"{grafana}/d/orbit-demo/orbit-demo?kiosk&theme=dark&refresh=5s&from=now-15m&to=now")
-            pages["terminal"][1].goto(f"http://127.0.0.1:{TTYD_PORT}/")
+            gpage.goto(f"{grafana}/d/orbit-demo/orbit-demo?kiosk&_dash.hideTimePicker&_dash.hideVariables&theme=dark&refresh=5s&from=now-15m&to=now")
+            pages["terminal"][1].goto(f"http://127.0.0.1:{ttyd_port}/")
             meta["t_ready"] = time.time()
             log(f"filming: merge the pull request releasing {args.version} now")
 
@@ -125,12 +141,11 @@ def main() -> int:
                     meta["t_start"] = time.time()
                     log(f"Flux applied {args.version}: the rollout starts")
                 if st.get("targetVersion") == args.version and st.get("phase") in ("Succeeded", "Halted"):
-                    meta.setdefault("t_end", time.time())
-                    meta["phase"] = st["phase"]
+                    if "t_end" not in meta:
+                        meta["t_end"], meta["phase"] = time.time(), st["phase"]
+                        log(f"rollout {st['phase']}: filming {args.hold}s more for Grafana")
                     if time.time() - meta["t_end"] >= args.hold:
                         break
-                    if time.time() - meta["t_end"] < 3:
-                        log(f"rollout {st['phase']}: filming {args.hold}s more for Grafana")
                 time.sleep(2)
             else:
                 raise RuntimeError(f"no end of the rollout to {args.version} within {args.timeout}s")

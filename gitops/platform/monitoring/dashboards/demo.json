@@ -50,7 +50,9 @@
           },
           "expr": "orbit_rollout_info{rollout=\"payload\"}",
           "refId": "A",
-          "legendFormat": "{{target}} · {{phase}}"
+          "legendFormat": "{{target}} · {{phase}}",
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
@@ -99,7 +101,9 @@
           },
           "expr": "orbit_rollout_nodes{rollout=\"payload\"}",
           "refId": "A",
-          "legendFormat": "{{state}}"
+          "legendFormat": "{{state}}",
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
@@ -136,8 +140,23 @@
               {
                 "id": "color",
                 "value": {
-                  "mode": "fixed",
-                  "fixedColor": "red"
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#45475a",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
                 }
               }
             ]
@@ -187,7 +206,7 @@
         "x": 0,
         "y": 5,
         "w": 24,
-        "h": 9
+        "h": 7
       },
       "targets": [
         {
@@ -241,9 +260,9 @@
       "description": "Per 2 min. rolled_back is the agent's safety net working.",
       "gridPos": {
         "x": 0,
-        "y": 14,
+        "y": 12,
         "w": 14,
-        "h": 8
+        "h": 6
       },
       "targets": [
         {
@@ -341,9 +360,9 @@
       "description": "Satellites the hub heard from within 2 × their contact interval, by provider.",
       "gridPos": {
         "x": 14,
-        "y": 14,
+        "y": 12,
         "w": 10,
-        "h": 8
+        "h": 6
       },
       "targets": [
         {
@@ -353,7 +372,9 @@
           },
           "expr": "sum by (provider) (orbit_edgenode_reachable * on (node) group_left (provider) orbit_edgenode_info)",
           "refId": "A",
-          "legendFormat": "{{provider}}"
+          "legendFormat": "{{provider}}",
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
@@ -401,7 +422,7 @@
       "options": {
         "textMode": "value_and_name",
         "colorMode": "value",
-        "graphMode": "area",
+        "graphMode": "none",
         "orientation": "vertical",
         "justifyMode": "center",
         "reduceOptions": {
