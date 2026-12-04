@@ -15,7 +15,8 @@ Two things live here:
 | Terminal view | `dashboard.py` | Redraws the hub's state every 2 s: narration, rollout, satellites (cloud, version, state, leaf round trip), the operator's Events. Read-only. |
 | Grafana | `Orbit / Demo` dashboard | Five large panels on the same metrics as Fleet and Rollouts, sized for half a GIF. |
 | Filming | `record.py` | One headless Chromium (Playwright) films both in real time, on one clock: `dashboard.py` served by `ttyd`, Grafana in kiosk mode through a port-forward. |
-| Assembly | `compose-gif.sh` | Side by side, under a title bar, sped up (`SPEED`, default 4×), as a GIF; refuses anything over GitHub's 10 MB. |
+| Opening card | `intro.html` | How to read the GIF: each field of both halves, in their colours. `record.py` screenshots it. |
+| Assembly | `compose-gif.sh` | The card (`INTRO`, 8 s), then both halves side by side, each under its title, sped up (`SPEED`, default 4×) with a pause at each key moment (`PAUSE`, 2.5 s: the release applied, each wave, the outcome) to read the narration and the Events; refuses anything over GitHub's 10 MB. |
 
 **Nothing is scripted or edited.** The narration is derived from the hub's state, not
 typed; the release is a pull request merged during the recording; the only cut is the wait

@@ -25,15 +25,15 @@ def plain(s):
 
 
 class Narrate(unittest.TestCase):
-    def test_waits_for_flux_until_git_names_the_target(self):
+    def test_waits_for_the_pull_request_until_git_names_the_target(self):
         head, _ = d.narrate("1.4.0", rollout(target="1.3.0", phase="Succeeded"), [])
-        self.assertIn("waiting for Flux to apply 1.4.0", head)
+        self.assertEqual(head, "Release 1.4.0 is a pull request: waiting for it to be merged…")
         head, _ = d.narrate("1.4.0", None, [])
-        self.assertIn("waiting for Flux", head)
+        self.assertIn("waiting for it to be merged", head)
 
-    def test_operator_not_started_yet(self):
+    def test_the_merged_pull_request_triggers_the_release(self):
         head, _ = d.narrate("1.4.0", rollout(status_target="1.3.0", phase="Succeeded"), [])
-        self.assertIn("starts rolling out 1.4.0", head)
+        self.assertEqual(head, "Pull request merged: Flux applied release 1.4.0 to the hub.")
 
     def test_canary_names_its_satellites_and_cloud(self):
         nodes = [node("sat-4", "scaleway", rid=RID, phase="verifying"), node("sat-1", "gcp")]
@@ -89,11 +89,38 @@ class Render(unittest.TestCase):
 
     def test_events_are_shown_newest_last_and_truncated(self):
         t = dt.datetime(2026, 12, 4, 18, 41, 2, tzinfo=dt.timezone.utc)
-        events = [{"time": t, "type": "Warning", "reason": "RolledBack", "object": "sat-4", "note": "x" * 200}]
-        out = plain(d.render("6.6.6", {"nodes": [], "rollout": None, "rtts": {}, "events": events}))
-        row = next(line for line in out.splitlines() if "RolledBack" in line)
-        self.assertTrue(row.endswith("…"))
-        self.assertLessEqual(len(row), d.WIDTH)
+        events = [{"time": t, "type": "Warning", "reason": "RolledBack", "kind": "EdgeNode", "object": "sat-4",
+                   "note": "x" * 200}]
+        rows = [plain(r) for r in d.event_rows(events)]
+        self.assertEqual(len(rows), 2, "a long note wraps on two lines, then is cut")
+        self.assertIn("RolledBack", rows[0])
+        self.assertTrue(rows[1].endswith("…"))
+        self.assertEqual(len(rows[1]) - len(rows[1].lstrip()), rows[0].index("sat-4:"), "aligned under the note")
+        self.assertTrue(all(len(r) <= d.WIDTH for r in rows))
+
+    def test_newest_event_is_marked_and_only_node_events_name_their_object(self):
+        t = dt.datetime(2026, 12, 4, 18, 41, 2, tzinfo=dt.timezone.utc)
+        events = [
+            {"time": t, "type": "Normal", "reason": "WaveStarted", "kind": "Rollout", "object": "payload",
+             "note": "Wave 1 of 2 started: 1 nodes to 6.6.6"},
+            {"time": t + dt.timedelta(seconds=90), "type": "Warning", "reason": "RolledBack", "kind": "EdgeNode",
+             "object": "sat-4", "note": "Rolled back to 1.4.0"},
+        ]
+        rows = [plain(r) for r in d.event_rows(events)]
+        self.assertNotIn("▶", rows[0])
+        self.assertNotIn("payload", rows[0])
+        self.assertIn("Wave 1 of 2 started", rows[0])
+        self.assertIn("▶", rows[1])
+        self.assertIn("sat-4: Rolled back to 1.4.0", rows[1])
+
+    def test_narration_block_has_a_fixed_height(self):
+        """The table and the events stay in place whatever the narration says."""
+        nodes = [node("sat-1", "gcp", rid=RID)]
+        rows = []
+        for ro in (None, rollout(wave=0), rollout(phase="Succeeded")):
+            out = plain(d.render("1.4.0", {"nodes": nodes, "rollout": ro, "rtts": {}, "events": []}))
+            rows.append(next(i for i, line in enumerate(out.splitlines()) if line.startswith(" ROLLOUT")))
+        self.assertEqual(len(set(rows)), 1, rows)
 
 
 class Parse(unittest.TestCase):
@@ -116,12 +143,13 @@ class Parse(unittest.TestCase):
              "eventTime": "2026-12-04T18:41:02.123456Z"},
             {"reason": "WaveStarted", "regarding": {"name": "old"}, "eventTime": "2026-12-04T17:00:00Z"},
             {"reason": "Pulled", "regarding": {"name": "pod"}, "eventTime": "2026-12-04T18:41:00Z"},
-            {"reason": "RolledBack", "type": "Warning", "regarding": {"name": "sat-4"}, "note": "c",
+            {"reason": "RolledBack", "type": "Warning", "regarding": {"kind": "EdgeNode", "name": "sat-4"}, "note": "c",
              "series": {"lastObservedTime": "2026-12-04T18:43:00Z"}, "eventTime": "2026-12-04T18:30:00Z"},
         ]}
         got = d.parse_events(raw, since)
         self.assertEqual([(e["reason"], e["object"]) for e in got],
                          [("WaveStarted", "payload"), ("WavePromoted", "payload"), ("RolledBack", "sat-4")])
+        self.assertEqual(got[2]["kind"], "EdgeNode")
 
 
 if __name__ == "__main__":

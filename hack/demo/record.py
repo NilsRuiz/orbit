@@ -34,6 +34,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 TERM_SIZE = {"width": 840, "height": 720}
 GRAFANA_SIZE = {"width": 860, "height": 720}
+# Both halves side by side, plus the band compose-gif.sh titles each half with.
+INTRO_SIZE = {"width": TERM_SIZE["width"] + GRAFANA_SIZE["width"], "height": TERM_SIZE["height"] + 36}
 PROMETHEUS_QUERY = "/api/v1/namespaces/monitoring/services/kube-prometheus-stack-prometheus:9090/proxy/api/v1/query"
 # Once Prometheus has the outcome: one Grafana refresh (5 s) and a few seconds to read it.
 GRAFANA_LINGER = 15
@@ -133,6 +135,12 @@ def main() -> int:
             grafana = f"http://127.0.0.1:{gport}"
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
+            # The opening card (how to read the GIF), at the size of the two halves side by side.
+            card = browser.new_page(viewport=INTRO_SIZE)
+            card.goto((HERE / "intro.html").as_uri())
+            card.screenshot(path=str(out / "intro.png"))
+            card.close()
+            meta["intro"] = "intro.png"
             pages = {}
             for side, size in (("terminal", TERM_SIZE), ("grafana", GRAFANA_SIZE)):
                 ctx_b = browser.new_context(viewport=size, color_scheme="dark",
@@ -151,12 +159,20 @@ def main() -> int:
             log(f"filming: merge the pull request releasing {args.version} now")
 
             deadline = time.time() + args.timeout
+            # Key moments, where compose-gif.sh pauses the GIF for reading: the release
+            # applied (the merged pull request), then each change of the run's phase or wave.
+            meta["moments"], last = [], None
             while time.time() < deadline:
                 ro = rollout(ctx)
                 spec, st = ro.get("spec", {}), ro.get("status", {})
                 if "t_start" not in meta and spec.get("targetVersion") == args.version:
                     meta["t_start"] = time.time()
+                    meta["moments"].append({"t": meta["t_start"], "what": "release applied"})
                     log(f"Flux applied {args.version}: the rollout starts")
+                if st.get("targetVersion") == args.version and (st.get("phase"), st.get("currentWave")) != last:
+                    last = (st.get("phase"), st.get("currentWave"))
+                    if last[0] and "t_start" in meta:
+                        meta["moments"].append({"t": time.time(), "what": f"{last[0]}, wave index {last[1]}"})
                 if st.get("targetVersion") == args.version and st.get("phase") in ("Succeeded", "Halted"):
                     if "t_end" not in meta:
                         meta["t_end"], meta["phase"] = time.time(), st["phase"]

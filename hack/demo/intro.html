@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<!-- The demo GIF's opening card: how to read the two halves. record.py screenshots it at the
+     recording's size (1700 × 756, before compose-gif.sh scales it); colours and symbols are
+     those of dashboard.py (Catppuccin Mocha) and of the Orbit / Demo Grafana dashboard. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orbit demo: how to read it</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    width: 1700px; height: 756px; background: #1e1e2e; color: #cdd6f4;
+    font: 22px/1.35 "DejaVu Sans", sans-serif; padding: 34px 44px; display: flex; flex-direction: column;
+  }
+  h1 { font-size: 34px; font-weight: 700; }
+  h1 span { color: #6c7086; font-weight: 400; }
+  .lead { color: #a6adc8; margin: 8px 0 26px; font-size: 23px; }
+  .lead b { color: #f9e2af; font-weight: 700; }
+  .cols { display: flex; gap: 40px; flex: 1; }
+  .col { flex: 1; background: #181825; border-radius: 10px; padding: 20px 26px; }
+  .col h2 { font-size: 21px; letter-spacing: .06em; color: #89b4fa; margin-bottom: 4px; }
+  .col.grafana h2 { color: #f9e2af; }
+  .col .sub { color: #6c7086; font-size: 18px; margin-bottom: 16px; }
+  dl { display: grid; grid-template-columns: 300px 1fr; row-gap: 22px; column-gap: 18px; }
+  dt { font: 700 22px/1.4 "DejaVu Sans Mono", monospace; color: #cdd6f4; }
+  dd { font-size: 22px; color: #bac2de; }
+  .m { font-family: "DejaVu Sans Mono", monospace; }
+  .g { color: #a6e3a1; } .y { color: #f9e2af; } .r { color: #f38ba8; } .b { color: #89b4fa; }
+  .v { color: #cba6f7; } .t { color: #94e2d5; } .d { color: #6c7086; }
+  .foot { margin-top: 20px; color: #6c7086; font-size: 18px; }
+</style>
+</head>
+<body>
+  <h1>Orbit <span>· GitOps for a fleet of satellites, on GKE and Scaleway</span></h1>
+  <p class="lead">A release is a <b>pull request</b>: merging it is the only action. Then watch both sides.</p>
+  <div class="cols">
+    <div class="col">
+      <h2>LEFT · KUBERNETES CONTROL PLANE</h2>
+      <p class="sub">live, read from the hub's API every 2 s</p>
+      <dl>
+        <dt><span class="y">▶</span> narration</dt><dd>what is happening, derived from the hub's state</dd>
+        <dt>ROLLOUT</dt><dd>fleet → target version, waves <span class="m"><span class="g">●</span><span class="d">○</span></span>,
+          <span class="m g">✔</span> updated <span class="m r">✖</span> failed <span class="m d">…</span> pending</dd>
+        <dt>CLOUD</dt><dd><span class="m b">☁ GCP</span> &nbsp;<span class="m v">☁ Scaleway</span></dd>
+        <dt>VERSION · STATE</dt><dd><span class="m g">1.4.0</span> = the target · <span class="m y">◌ verifying</span>
+          <span class="m g">✔ healthy</span> <span class="m r">↶ rolled back</span></dd>
+        <dt>LINK</dt><dd>round trip of the satellite's NATS link to the hub</dd>
+        <dt>EVENTS</dt><dd>what the operator reported; the newest is marked <span class="m y">▶</span></dd>
+      </dl>
+    </div>
+    <div class="col grafana">
+      <h2>RIGHT · GRAFANA DASHBOARD</h2>
+      <p class="sub">Prometheus metrics, scraped every 30 s: a little behind the left side</p>
+      <dl>
+        <dt>Rollout</dt><dd>target version and phase</dd>
+        <dt>Satellites of the rollout</dt><dd><span class="g">updated</span> · <span class="r">failed</span> · pending</dd>
+        <dt>By version and cloud</dt><dd>the release moving across GCP and Scaleway, over time</dd>
+        <dt>Updates by outcome</dt><dd><span class="g">succeeded</span> · <span class="r">rolled_back</span>: the safety net working</dd>
+        <dt>In range, by cloud</dt><dd>satellites the hub hears from</dd>
+      </dl>
+    </div>
+  </div>
+  <p class="foot">Recorded live, nothing scripted. Sped up, with pauses at the key moments.</p>
+</body>
+</html>

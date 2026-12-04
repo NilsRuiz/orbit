@@ -30,6 +30,9 @@ EVENT_REASONS = {
     "RolledBack", "ContactLost", "ContactRestored",
 }
 WIDTH = 84
+# Lines given to the narration (headline and detail, wrapped): a fixed height keeps the
+# rollout, the table and the events in place from one frame to the next.
+NARRATION_LINES = 4
 
 CLOUDS = {"gcp": "GCP", "scaleway": "Scaleway"}
 
@@ -86,10 +89,12 @@ def narrate(target: str, rollout: dict | None, nodes: list[dict]) -> tuple[str, 
     spec = (rollout or {}).get("spec", {})
     status = (rollout or {}).get("status", {})
     if not rollout or spec.get("targetVersion") != target:
-        return (f"A release is a Git commit: waiting for Flux to apply {target}…",
-                "The hub never logs in to a satellite: each agent pulls its desired state over NATS.")
+        return (f"Release {target} is a pull request: waiting for it to be merged…",
+                "Merging it is the only action. Nobody logs in to a satellite: each agent pulls its "
+                "desired state from the hub over NATS.")
     if status.get("targetVersion") != target or not status.get("phase"):
-        return (f"Flux applied the release: the operator starts rolling out {target}.", "")
+        return (f"Pull request merged: Flux applied release {target} to the hub.",
+                "The operator plans the waves: a canary first, the rest of the fleet after.")
     fleet = spec.get("fleetRef", "the fleet")
     phase = status["phase"]
     run = [n for n in nodes if touched(n, rollout)]
@@ -153,7 +158,7 @@ def format_rtt(rtt: str) -> str:
 
 def rollout_line(target: str, rollout: dict | None) -> str:
     if not rollout:
-        return f"{GREY}no rollout{RESET}"
+        return f"{BOLD}ROLLOUT{RESET} {GREY}none yet{RESET}"
     spec, st = rollout.get("spec", {}), rollout.get("status", {})
     waves = len(spec.get("waves", [])) or 1
     wave = int(st.get("currentWave", 0))
@@ -168,16 +173,28 @@ def rollout_line(target: str, rollout: dict | None) -> str:
             f"{GREY}… {st.get('pending', 0)}{RESET}")
 
 
-def event_rows(events: list[dict], limit: int = 12) -> list[str]:
+# An Event's note starts at column 29: " ▶ HH:MM:SS  Reason          ".
+EVENT_NOTE_WIDTH = WIDTH - 29
+
+
+def event_rows(events: list[dict], limit: int = 7) -> list[str]:
+    """The operator's Events, oldest first. The newest is marked and bright, to be read; the
+    satellite is named only on a node's Event (a rollout's are about the rollout shown)."""
     rows = []
-    for e in events[-limit:]:
+    shown = events[-limit:]
+    for i, e in enumerate(shown):
+        newest = i == len(shown) - 1
         color = RED if e["type"] == "Warning" else TEAL
         when = e["time"].astimezone().strftime("%H:%M:%S")
-        note = e["note"]
-        room = WIDTH - 32 - len(e["object"])
-        if len(note) > room:
-            note = note[: room - 1] + "…"
-        rows.append(f" {GREY}{when}{RESET}  {color}{e['reason']:<15}{RESET} {TEXT}{e['object']}{RESET}  {GREY}{note}{RESET}")
+        note = f"{e['object']}: {e['note']}" if e.get("kind") == "EdgeNode" else e["note"]
+        # Two lines under the note's column, then cut: long enough for the agent's reason.
+        parts = textwrap.wrap(note, EVENT_NOTE_WIDTH) or [""]
+        if len(parts) > 2:
+            parts = [parts[0], parts[1][: EVENT_NOTE_WIDTH - 1] + "…"]
+        mark, text = (f"{YELLOW}▶{RESET}", f"{BOLD}{TEXT}") if newest else (" ", GREY)
+        rows.append(f" {mark} {GREY}{when}{RESET}  {color}{BOLD if newest else ''}{e['reason']:<15}{RESET} "
+                    f"{text}{parts[0]}{RESET}")
+        rows += [" " * (WIDTH - EVENT_NOTE_WIDTH) + f"{text}{p}{RESET}" for p in parts[1:]]
     return rows
 
 
@@ -187,10 +204,12 @@ def render(target: str, state: dict) -> str:
     headline, detail = narrate(target, rollout, nodes)
     title = f" {BOLD}ORBIT{RESET}{GREY} · GitOps fleet management · one fleet, two clouds{RESET}"
     out = [title, f"{GREY}{'─' * WIDTH}{RESET}"]
-    # The narration wraps under its marker rather than overflowing the recording.
-    for i, line in enumerate(textwrap.wrap(headline, WIDTH - 3)):
-        out.append(f" {BOLD}{YELLOW}▶{RESET} {BOLD}{line}{RESET}" if i == 0 else f"   {BOLD}{line}{RESET}")
-    out += [f"   {GREY}{line}{RESET}" for line in textwrap.wrap(detail, WIDTH - 3)] or [""]
+    # The narration wraps under its marker rather than overflowing the recording, in a block
+    # of fixed height.
+    lines = [f" {BOLD}{YELLOW}▶{RESET} {BOLD}{line}{RESET}" if i == 0 else f"   {BOLD}{line}{RESET}"
+             for i, line in enumerate(textwrap.wrap(headline, WIDTH - 3))]
+    lines += [f"   {GREY}{line}{RESET}" for line in textwrap.wrap(detail, WIDTH - 3)]
+    out += (lines + [""] * NARRATION_LINES)[:NARRATION_LINES]
     out += ["", " " + rollout_line(target, rollout), ""]
 
     cols = [(" SATELLITE", 11), ("CLOUD", 11), ("CONSTELLATION", 15), ("VERSION", 9), ("STATE", 15), ("LINK", 12)]
@@ -246,7 +265,8 @@ def parse_events(raw: dict, since: dt.datetime) -> list[dict]:
             continue
         reg = e.get("regarding", {})
         out.append({"time": when, "type": e.get("type", "Normal"), "reason": e["reason"],
-                    "object": reg.get("name", "?"), "note": (e.get("note") or "").strip()})
+                    "kind": reg.get("kind", ""), "object": reg.get("name", "?"),
+                    "note": (e.get("note") or "").strip()})
     return sorted(out, key=lambda e: e["time"])
 
 
