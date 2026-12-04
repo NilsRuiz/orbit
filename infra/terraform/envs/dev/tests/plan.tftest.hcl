@@ -15,6 +15,8 @@ variables {
   leaf_ca_cert_file   = "tests/fake-leaf-ca.txt"
   edge_external_cidrs = []
   scaleway_nodes      = {}
+  # A real file of the configuration, as the key: the test must not read the user's ~.
+  scaleway_ssh_public_key_file = "tests/fake-leaf-ca.txt"
 }
 
 # The default: no Scaleway node, no public leaf port. It once failed on coalesce(null, "")

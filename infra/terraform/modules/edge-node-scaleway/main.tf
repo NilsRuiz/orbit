@@ -59,20 +59,29 @@ resource "scaleway_instance_server" "node" {
   security_group_id = scaleway_instance_security_group.edge[0].id
   tags              = concat(local.base_tags, ["orbit-node-id=${each.key}"])
 
-  # Shared with the other providers' edge modules: only the credentials step differs.
+  # The shared startup script (only its credentials step differs between providers), run at
+  # every boot as on GCP (#191). A bare user-data script runs at the first boot only, and an
+  # instance rebooted while it waited for its credentials never finished joining. As
+  # cloud-config, it is installed in scripts/per-boot, which cloud-init runs at every boot,
+  # the first one included. The script is idempotent.
   user_data = {
-    cloud-init = templatefile("${path.module}/../../templates/edge-startup.sh.tftpl", {
-      node_id      = each.key
-      node_labels  = join(",", [for k, v in each.value.labels : "${k}=${v}"])
-      k3s_version  = var.k3s_version
-      hub_leaf_url = var.hub_leaf_url
-      leaf_ca_cert = trimspace(var.leaf_ca_cert)
-      creds_source = "file"
-      secret_name  = ""
-      creds_file   = var.creds_file
-      gitops_repo  = var.gitops_repo
-      gitops_ref   = var.gitops_ref
-    })
+    cloud-init = "#cloud-config\n${yamlencode({ write_files = [{
+      path        = "/var/lib/cloud/scripts/per-boot/orbit-edge.sh"
+      permissions = "0700"
+      owner       = "root:root"
+      content = templatefile("${path.module}/../../templates/edge-startup.sh.tftpl", {
+        node_id      = each.key
+        node_labels  = join(",", [for k, v in each.value.labels : "${k}=${v}"])
+        k3s_version  = var.k3s_version
+        hub_leaf_url = var.hub_leaf_url
+        leaf_ca_cert = trimspace(var.leaf_ca_cert)
+        creds_source = "file"
+        secret_name  = ""
+        creds_file   = var.creds_file
+        gitops_repo  = var.gitops_repo
+        gitops_ref   = var.gitops_ref
+      })
+    }] })}"
   }
 
   # The key must be registered before the instance is created to be installed on it.

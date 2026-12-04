@@ -133,11 +133,23 @@ from heartbeats, so the rollout does not depend on it.
 
 Optional ([ADR-0016](../adr/0016-edge-nodes-on-a-second-provider.md)): without
 `scaleway_nodes`, the fleet stays on GCP and nothing below is needed, not even a Scaleway
-account. Not yet run end to end (#177): no timings.
+account. Not yet run end to end (#177): no timings. The first attempt (2026-12-04) brought
+the hub up in multi-cloud mode (public leaf port, TLS, allowlist) but the Scaleway
+instances kept rebooting (#191): read it before trying again.
 
-**Once**: a Scaleway account and a project for Orbit; an API key for it; your SSH public
-key; a consumption alert in the console (Billing), as the GCP budget. In the shell that
-runs Terraform (never in a file):
+**Once**:
+
+- A Scaleway account with a payment method (a card or a SEPA mandate: Scaleway creates
+  nothing without one), and a project for Orbit only.
+- An IAM application, e.g. `orbit-terraform`, with a policy scoped to that project only
+  (in the console: IAM & API keys, Policies; the scope must be the project, or the
+  project-scoped sets are not offered): `InstancesFullAccess` (instances, their IPs and
+  security group), `BlockStorageFullAccess` (their root volume: without it the apply fails
+  with `insufficient permissions: write volume`) and `SSHKeysFullAccess`.
+- An API key for that application (shown once: keep the secret key in a password manager).
+- Your SSH public key, and a consumption alert in the console (Billing), as the GCP budget.
+
+In the shell that runs Terraform (never in a file):
 
 ```bash
 export SCW_ACCESS_KEY=… SCW_SECRET_KEY=… SCW_DEFAULT_PROJECT_ID=…

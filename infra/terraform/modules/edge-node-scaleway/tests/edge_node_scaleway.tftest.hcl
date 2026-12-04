@@ -79,19 +79,19 @@ run "startup_script_gets_the_node_values" {
   command = apply
 
   assert {
-    condition     = strcontains(scaleway_instance_server.node["sat-4"].user_data["cloud-init"], "NODE_ID=\"sat-4\"")
+    condition     = strcontains(yamldecode(scaleway_instance_server.node["sat-4"].user_data["cloud-init"]).write_files[0].content, "NODE_ID=\"sat-4\"")
     error_message = "NODE_ID not rendered."
   }
   assert {
-    condition     = strcontains(scaleway_instance_server.node["sat-4"].user_data["cloud-init"], "NODE_LABELS=\"orbit.io/constellation=gamma\"")
+    condition     = strcontains(yamldecode(scaleway_instance_server.node["sat-4"].user_data["cloud-init"]).write_files[0].content, "NODE_LABELS=\"orbit.io/constellation=gamma\"")
     error_message = "NODE_LABELS not rendered."
   }
   assert {
-    condition     = strcontains(scaleway_instance_server.node["sat-4"].user_data["cloud-init"], "HUB_LEAF_URL=\"nats-leaf://34.76.1.2:7422\"")
+    condition     = strcontains(yamldecode(scaleway_instance_server.node["sat-4"].user_data["cloud-init"]).write_files[0].content, "HUB_LEAF_URL=\"nats-leaf://34.76.1.2:7422\"")
     error_message = "HUB_LEAF_URL must be the hub's public leaf URL."
   }
   assert {
-    condition     = strcontains(scaleway_instance_server.node["sat-4"].user_data["cloud-init"], "LEAF_CA_CERT='-----BEGIN CERTIFICATE-----\nMIIBtest\n-----END CERTIFICATE-----'")
+    condition     = strcontains(yamldecode(scaleway_instance_server.node["sat-4"].user_data["cloud-init"]).write_files[0].content, "LEAF_CA_CERT='-----BEGIN CERTIFICATE-----\nMIIBtest\n-----END CERTIFICATE-----'")
     error_message = "The leaf CA's certificate must be rendered (ADR-0016)."
   }
 }
@@ -101,12 +101,12 @@ run "credentials_come_from_the_copied_file" {
   command = apply
 
   assert {
-    condition     = strcontains(scaleway_instance_server.node["sat-4"].user_data["cloud-init"], "CREDS_FILE=\"/etc/orbit/nats-creds\"")
+    condition     = strcontains(yamldecode(scaleway_instance_server.node["sat-4"].user_data["cloud-init"]).write_files[0].content, "CREDS_FILE=\"/etc/orbit/nats-creds\"")
     error_message = "The script must wait for the credentials file copied over SSH."
   }
   assert {
-    condition = !strcontains(scaleway_instance_server.node["sat-4"].user_data["cloud-init"], "secretmanager.googleapis.com") && !strcontains(
-    scaleway_instance_server.node["sat-4"].user_data["cloud-init"], "SECRET=")
+    condition = !strcontains(yamldecode(scaleway_instance_server.node["sat-4"].user_data["cloud-init"]).write_files[0].content, "secretmanager.googleapis.com") && !strcontains(
+    yamldecode(scaleway_instance_server.node["sat-4"].user_data["cloud-init"]).write_files[0].content, "SECRET=")
     error_message = "No GCP Secret Manager step outside GCP."
   }
 }
@@ -143,4 +143,30 @@ run "ssh_from_anywhere_is_refused" {
     ssh_allowed_cidrs = ["0.0.0.0/0"]
   }
   expect_failures = [var.ssh_allowed_cidrs]
+}
+
+# The script runs at every boot, as on GCP (#191): cloud-init runs a user-data script at the
+# first boot only, and both Scaleway instances rebooted while it waited for credentials.
+# cloud-config installs it in scripts/per-boot, which cloud-init runs at every boot,
+# the first one included.
+run "startup_script_runs_at_every_boot" {
+  command = apply
+
+  assert {
+    condition     = startswith(scaleway_instance_server.node["sat-4"].user_data["cloud-init"], "#cloud-config\n")
+    error_message = "user_data must be cloud-config, not a bare script (run once by cloud-init)."
+  }
+  assert {
+    condition = (yamldecode(scaleway_instance_server.node["sat-4"].user_data["cloud-init"]).write_files[0].path ==
+    "/var/lib/cloud/scripts/per-boot/orbit-edge.sh")
+    error_message = "The startup script must be installed in cloud-init's scripts/per-boot."
+  }
+  assert {
+    condition     = yamldecode(scaleway_instance_server.node["sat-4"].user_data["cloud-init"]).write_files[0].permissions == "0700"
+    error_message = "The script must be executable, by root only: cloud-init runs per-boot scripts as files."
+  }
+  assert {
+    condition     = startswith(yamldecode(scaleway_instance_server.node["sat-4"].user_data["cloud-init"]).write_files[0].content, "#!/usr/bin/env bash")
+    error_message = "The installed file must be the shared startup script."
+  }
 }

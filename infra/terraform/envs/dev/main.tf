@@ -101,11 +101,16 @@ module "edge_scaleway" {
   gitops_repo       = var.github_repository
   gitops_ref        = var.gitops_ref
   ssh_allowed_cidrs = var.master_authorized_cidrs
-  ssh_public_key    = var.scaleway_ssh_public_key_file == "" ? "" : trimspace(file(pathexpand(var.scaleway_ssh_public_key_file)))
+  ssh_public_key    = local.scaleway_ssh_public_key
   tags              = [for k, v in local.labels : "${k}=${v}"]
 }
 
 locals {
+  # Missing file: empty (tflint runs in a container, where ~ is not the user's); the check
+  # below says so when Scaleway nodes need it.
+  scaleway_ssh_key_path   = pathexpand(var.scaleway_ssh_public_key_file)
+  scaleway_ssh_public_key = var.scaleway_ssh_public_key_file != "" && fileexists(local.scaleway_ssh_key_path) ? trimspace(file(local.scaleway_ssh_key_path)) : ""
+
   # Sources allowed on the hub's public leaf port: the satellites outside GCP.
   leaf_public_sources = concat(var.edge_external_cidrs, module.edge_scaleway.public_cidrs)
 
@@ -119,5 +124,14 @@ check "leaf_ca_cert" {
   assert {
     condition     = local.leaf_ca_cert != ""
     error_message = "leaf_ca_cert_file is not set, or its file does not exist: the edge nodes will not trust the hub's TLS leaf port and will not join it. Run orbit-creds tls-ca and set it in terraform.tfvars (ADR-0016)."
+  }
+}
+
+# A warning: without the key, hack/scaleway/upload-node-creds.sh cannot reach the nodes
+# (unless a key is already registered in the Scaleway project).
+check "scaleway_ssh_public_key" {
+  assert {
+    condition     = length(var.scaleway_nodes) == 0 || var.scaleway_ssh_public_key_file == "" || local.scaleway_ssh_public_key != ""
+    error_message = "scaleway_ssh_public_key_file does not exist: no SSH key is registered for the Scaleway nodes, and the credentials cannot be copied to them."
   }
 }
