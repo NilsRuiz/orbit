@@ -201,7 +201,8 @@ seen without being counted; outcomes reached while no operator ran are lost. The
 counters may undercount, never count twice. Label values start at zero.
 
 **Gauges**, read from the cache at scrape time: `orbit_edgenode_reachable{node}`,
-`orbit_edgenode_info{node,version,phase}` (always 1),
+`orbit_edgenode_info{node,version,phase,provider,constellation}` (always 1; provider and
+constellation from the node's `orbit.io/` labels, empty when unset),
 `orbit_edgenode_last_seen_timestamp_seconds{node}`,
 `orbit_edgenode_contact_interval_seconds{node}`,
 `orbit_rollout_info{rollout,target,phase}` (always 1), and

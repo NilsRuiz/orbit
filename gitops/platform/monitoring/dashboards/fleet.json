@@ -122,7 +122,7 @@
       "id": 2,
       "type": "stat",
       "title": "In range",
-      "description": "Heard from within 2 \u00d7 contactInterval.",
+      "description": "Heard from within 2 × contactInterval.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -194,7 +194,7 @@
       "id": 3,
       "type": "stat",
       "title": "Out of range",
-      "description": "Unreachable: often an orbit's gap, not a fault. Silent past 3 \u00d7 contactInterval raises EdgeNodeSilent.",
+      "description": "Unreachable: often an orbit's gap, not a fault. Silent past 3 × contactInterval raises EdgeNodeSilent.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -512,15 +512,19 @@
               "Value #D": "Contact interval",
               "node": "Node",
               "version": "Version",
-              "phase": "Phase"
+              "phase": "Phase",
+              "provider": "Provider",
+              "constellation": "Constellation"
             },
             "indexByName": {
               "node": 0,
-              "version": 1,
-              "phase": 2,
-              "Value #B": 3,
-              "Value #C": 4,
-              "Value #D": 5
+              "provider": 1,
+              "constellation": 2,
+              "version": 3,
+              "phase": 4,
+              "Value #B": 5,
+              "Value #C": 6,
+              "Value #D": 7
             }
           }
         }
