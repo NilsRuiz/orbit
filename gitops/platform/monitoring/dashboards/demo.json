@@ -289,7 +289,8 @@
               "mode": "normal"
             },
             "showPoints": "never"
-          }
+          },
+          "softMax": 2
         },
         "overrides": [
           {

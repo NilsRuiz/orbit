@@ -20,7 +20,8 @@ Two things live here:
 **Nothing is scripted or edited.** The narration is derived from the hub's state, not
 typed; the release is a pull request merged during the recording; the only cut is the wait
 for Flux before the rollout starts. Grafana's side lags the terminal by up to ~30 s (the
-scrape interval): `record.py` keeps filming 45 s after the rollout ends so it catches up.
+scrape interval): after the rollout ends, `record.py` keeps filming until the hub's
+Prometheus has the outcome, plus one Grafana refresh, so the GIF ends with both sides agreeing.
 
 Why not VHS: VHS writes a terminal session on its own clock (hidden waits, typed
 commands), which cannot be synchronised with a browser recording of Grafana. Filming both

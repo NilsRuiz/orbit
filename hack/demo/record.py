@@ -4,8 +4,8 @@
     GRAFANA_PASSWORD=… hack/demo/record.py --version 1.4.0 --name cross-cloud
 
 Then merge the release's pull request: the recording waits for Flux to apply it, follows
-the rollout to Succeeded or Halted, and keeps filming --hold seconds more so Grafana
-(scraped every 30 s) catches up. hack/demo/compose-gif.sh turns the result into the GIF.
+the rollout to Succeeded or Halted, and keeps filming until the hub's Prometheus has the
+outcome (scraped every 30 s), plus one Grafana refresh, so Grafana's side ends up to date. hack/demo/compose-gif.sh turns the result into the GIF.
 
 Both pages are filmed by one headless Chromium (Playwright), in real time, on one clock:
   - the terminal: hack/demo/dashboard.py served by ttyd, read-only;
@@ -25,6 +25,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.parse
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -33,6 +34,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 TERM_SIZE = {"width": 840, "height": 720}
 GRAFANA_SIZE = {"width": 860, "height": 720}
+PROMETHEUS_QUERY = "/api/v1/namespaces/monitoring/services/kube-prometheus-stack-prometheus:9090/proxy/api/v1/query"
+# Once Prometheus has the outcome: one Grafana refresh (5 s) and a few seconds to read it.
+GRAFANA_LINGER = 15
 # Catppuccin Mocha, as dashboard.py's colours expect.
 TTYD_THEME = {"background": "#1e1e2e", "foreground": "#cdd6f4", "cursor": "#1e1e2e"}
 
@@ -69,6 +73,17 @@ def start(name: str, cmd: list[str], port: int, out: Path, env: dict | None = No
     raise RuntimeError(f"{name} does not listen on 127.0.0.1:{port} after {timeout:.0f}s (see {logfile})")
 
 
+def prometheus_has(ctx: str, query: str) -> bool:
+    """Whether the hub's Prometheus returns a series for query (through the API server)."""
+    url = f"{PROMETHEUS_QUERY}?{urllib.parse.urlencode({'query': query})}"
+    res = subprocess.run(["kubectl", "--context", ctx, "get", "--raw", url],
+                         capture_output=True, text=True, timeout=15)
+    try:
+        return bool(json.loads(res.stdout)["data"]["result"])
+    except (json.JSONDecodeError, KeyError, TypeError):
+        return False
+
+
 def rollout(ctx: str) -> dict:
     res = subprocess.run(["kubectl", "--context", ctx, "get", "rollout", "payload", "-o", "json"],
                          capture_output=True, text=True, timeout=15)
@@ -79,7 +94,9 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--version", required=True, help="the release being recorded, e.g. 1.4.0")
     ap.add_argument("--name", required=True, help="recording name, e.g. cross-cloud (output directory)")
-    ap.add_argument("--hold", type=int, default=45, help="seconds filmed after the rollout ends (default 45)")
+    ap.add_argument("--hold", type=int, default=150,
+                    help="at most this many seconds filmed after the rollout ends, waiting for "
+                         "Prometheus to have the outcome (default 150)")
     ap.add_argument("--timeout", type=int, default=1200, help="give up after this many seconds (default 1200)")
     args = ap.parse_args()
 
@@ -143,8 +160,19 @@ def main() -> int:
                 if st.get("targetVersion") == args.version and st.get("phase") in ("Succeeded", "Halted"):
                     if "t_end" not in meta:
                         meta["t_end"], meta["phase"] = time.time(), st["phase"]
-                        log(f"rollout {st['phase']}: filming {args.hold}s more for Grafana")
+                        log(f"rollout {st['phase']}: filming until Prometheus has it, for Grafana")
+                    # Grafana lags the hub by a scrape: film until Prometheus holds the outcome,
+                    # then one Grafana refresh more. --hold caps the wait.
+                    if "t_metrics" not in meta and prometheus_has(
+                            ctx, f'orbit_rollout_info{{rollout="payload",target="{args.version}",'
+                                 f'phase="{meta["phase"]}"}}'):
+                        meta["t_metrics"] = time.time()
+                        log(f"Prometheus has it, {meta['t_metrics'] - meta['t_end']:.0f}s after the hub: "
+                            f"{GRAFANA_LINGER}s more")
+                    if "t_metrics" in meta and time.time() - meta["t_metrics"] >= GRAFANA_LINGER:
+                        break
                     if time.time() - meta["t_end"] >= args.hold:
+                        log(f"Prometheus still lacks the outcome after {args.hold}s: Grafana may lag in the GIF")
                         break
                 time.sleep(2)
             else:
