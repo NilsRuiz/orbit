@@ -69,7 +69,8 @@ export GRAFANA_PASSWORD=…                   # docs/runbooks/cloud-demo.md, Mon
 hack/demo/compose-gif.sh .cache/demo/cross-cloud-<date> docs/images/demo/cross-cloud.gif
 
 ~/.cache/orbit/demo-venv/bin/python hack/demo/record.py --version 6.6.6 --name canary
-TITLE="Orbit · a bad version stopped at its canary, on GKE + Scaleway · recorded live, 4× speed" \
+# The canary's verification makes this one longer: 5× and 6 fps keep it under 10 MB.
+SPEED=5 FPS=6 TITLE="Orbit · a bad version stopped at its canary, on GKE + Scaleway · recorded live, 5× speed" \
   hack/demo/compose-gif.sh .cache/demo/canary-<date> docs/images/demo/canary.gif
 ```
 
