@@ -9,6 +9,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	fleetv1alpha1 "github.com/NilsRuiz/orbit/operator/api/v1alpha1"
+	"github.com/NilsRuiz/orbit/operator/internal/edgenode"
 )
 
 // collectTimeout bounds the cache reads of one scrape.
@@ -20,8 +21,11 @@ const labelNode = "node"
 var (
 	nodeReachable = prometheus.NewDesc("orbit_edgenode_reachable",
 		"1 if the hub heard from the node within 2 × contactInterval, else 0.", []string{labelNode}, nil)
+	// provider and constellation come from the node's orbit.io/ labels (empty when unset), so
+	// dashboards can group the fleet by cloud without a join on kube-state-metrics.
 	nodeInfo = prometheus.NewDesc("orbit_edgenode_info",
-		"Always 1: the node's version and agent phase as labels.", []string{labelNode, "version", "phase"}, nil)
+		"Always 1: the node's version, agent phase, provider and constellation as labels.",
+		[]string{labelNode, "version", "phase", "provider", "constellation"}, nil)
 	nodeLastSeen = prometheus.NewDesc("orbit_edgenode_last_seen_timestamp_seconds",
 		"Last contact with the node, hub clock (written at most once a minute).", []string{labelNode}, nil)
 	nodeContactInterval = prometheus.NewDesc("orbit_edgenode_contact_interval_seconds",
@@ -83,7 +87,8 @@ func collectNode(ch chan<- prometheus.Metric, en *fleetv1alpha1.EdgeNode) {
 		reachable = 1
 	}
 	ch <- prometheus.MustNewConstMetric(nodeReachable, prometheus.GaugeValue, reachable, en.Name)
-	ch <- prometheus.MustNewConstMetric(nodeInfo, prometheus.GaugeValue, 1, en.Name, en.Status.CurrentVersion, en.Status.Phase)
+	ch <- prometheus.MustNewConstMetric(nodeInfo, prometheus.GaugeValue, 1, en.Name, en.Status.CurrentVersion, en.Status.Phase,
+		en.Labels[edgenode.LabelPrefix+"provider"], en.Labels[edgenode.LabelPrefix+"constellation"])
 	if en.Status.LastSeen != nil {
 		ch <- prometheus.MustNewConstMetric(nodeLastSeen, prometheus.GaugeValue,
 			float64(en.Status.LastSeen.Unix()), en.Name)
