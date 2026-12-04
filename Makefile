@@ -11,7 +11,7 @@ help: ## Show this help
 	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z_-]+:.*##/ {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2} /^##@/ {printf "\n\033[1m%s\033[0m\n", substr($$0, 5)}' $(MAKEFILE_LIST)
 
 ##@ Quality gates (same checks as CI)
-verify: verify-go verify-tf verify-gitops verify-slo verify-shell ## Run every quality gate
+verify: verify-go verify-tf verify-gitops verify-slo verify-shell verify-demo ## Run every quality gate
 
 verify-go: ## gofmt, go vet, golangci-lint, go test -race (agent, operator)
 	@for m in agent operator; do \
@@ -79,6 +79,12 @@ verify-slo: ## SLO rules match their specs; promtool checks every rule and dashb
 
 verify-shell: ## shellcheck all scripts
 	shellcheck -x hack/scripts/*.sh hack/k3d/*.sh hack/payload/*.sh hack/gcp/*.sh hack/scaleway/*.sh hack/chaos/*.sh hack/compose/*.sh hack/demo/*.sh .claude/hooks/*.sh
+
+verify-demo: ## Unit tests of the demo's terminal view (standard library only)
+	python3 -m unittest discover -s hack/demo
+
+test-demo: verify-demo ## Also the GIF assembly on a synthetic recording (needs ffmpeg, gifsicle, jq)
+	hack/demo/test-compose-gif.sh
 
 ##@ Agent
 agent-test: ## Run agent unit tests
@@ -208,7 +214,7 @@ tf-apply: ## Terraform apply (TF_ENV=dev)
 tf-destroy: ## Destroy everything — run after each demo session!
 	terraform -chdir=$(TF_DIR) destroy
 
-.PHONY: help verify verify-go verify-tf verify-gitops verify-slo slo-generate verify-shell agent-test agent-lint agent-build dev-up dev-down logs desired status \
+.PHONY: help verify verify-go verify-tf verify-gitops verify-slo slo-generate verify-shell verify-demo test-demo agent-test agent-lint agent-build dev-up dev-down logs desired status \
         link-cut link-blackhole link-restore link-degrade hub-up hub-down demo-apply demo-release demo-watch \
         fleet-up fleet-down fleet-demo-apply fleet-release fleet-watch fleet-link-cut fleet-link-restore \
         fleet-link-degrade fleet-link-throttle fleet-link-flap test-linkchaos tf-fmt tf-plan tf-apply tf-destroy
