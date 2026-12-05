@@ -196,6 +196,20 @@ def verdict(target: str, rollout: dict | None, nodes: list[dict]) -> tuple[str, 
     return "", ""
 
 
+# The "Node updates by outcome" bar each outcome adds.
+OUTCOME_RESULTS = {"Succeeded": "succeeded", "Halted": "rolled_back"}
+
+
+def outcome_queries(target: str, phase: str) -> list[str]:
+    """What the hub's Prometheus must return before the recording stops, for Grafana to show
+    the outcome: the rollout's phase, and its bar. The bars plot increase() of a counter,
+    which shows only once two scrapes (30 s apart) follow the change, after the phase."""
+    queries = [f'orbit_rollout_info{{rollout="{ROLLOUT}",target="{target}",phase="{phase}"}}']
+    if phase in OUTCOME_RESULTS:
+        queries.append(f'sum(increase(orbit_node_updates_total{{result="{OUTCOME_RESULTS[phase]}"}}[2m])) > 0')
+    return queries
+
+
 def nodes_in_fleet(nodes: list[dict], rollout: dict | None) -> list[dict]:
     run = [n for n in nodes if touched(n, rollout)]
     return run or nodes

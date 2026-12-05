@@ -5,7 +5,8 @@
 
 Then merge the release's pull request: the recording waits for Flux to apply it, follows
 the rollout to Succeeded or Halted, and keeps filming until the hub's Prometheus has the
-outcome (scraped every 30 s), plus one Grafana refresh, so Grafana's side ends up to date.
+outcome, the "Node updates by outcome" bar included (a counter's increase: two scrapes, 30 s
+apart, after the change), plus one Grafana refresh, so Grafana's side ends up to date.
 Along the way it notes the key moments and words the GIF's texts (dashboard.py: the
 opening message, a subtitle per moment, the verdict) in meta.json; hack/demo/compose-gif.sh
 turns the result into the GIF.
@@ -195,11 +196,10 @@ def main() -> int:
                     if "t_end" not in meta:
                         meta["t_end"], meta["phase"] = time.time(), st["phase"]
                         log(f"rollout {st['phase']}: filming until Prometheus has it, for Grafana")
-                    # Grafana lags the hub by a scrape: film until Prometheus holds the outcome,
-                    # then one Grafana refresh more. --hold caps the wait.
-                    if "t_metrics" not in meta and prometheus_has(
-                            ctx, f'orbit_rollout_info{{rollout="payload",target="{args.version}",'
-                                 f'phase="{meta["phase"]}"}}'):
+                    # Grafana lags the hub: film until Prometheus holds the outcome, its bar
+                    # included, then one Grafana refresh more. --hold caps the wait.
+                    if "t_metrics" not in meta and all(
+                            prometheus_has(ctx, q) for q in dashboard.outcome_queries(args.version, meta["phase"])):
                         meta["t_metrics"] = time.time()
                         log(f"Prometheus has it, {meta['t_metrics'] - meta['t_end']:.0f}s after the hub: "
                             f"{GRAFANA_LINGER}s more")
