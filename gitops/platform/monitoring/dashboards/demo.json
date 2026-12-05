@@ -201,7 +201,7 @@
       "id": 3,
       "type": "timeseries",
       "title": "Satellites by version and cloud",
-      "description": "One series per version and provider (orbit.io/provider): the release moving across clouds. Metrics are scraped every 30 s.",
+      "description": "Satellites per version and provider (orbit.io/provider), stacked: the top of the stack is the whole fleet, each band the satellites on one version in one cloud. The legend gives the current count. Metrics are scraped every 30 s.",
       "gridPos": {
         "x": 0,
         "y": 5,
@@ -233,16 +233,20 @@
               "mode": "normal"
             },
             "showPoints": "never",
-            "spanNulls": true
+            "spanNulls": true,
+            "axisLabel": "satellites"
           }
         },
         "overrides": []
       },
       "options": {
         "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
         },
         "tooltip": {
           "mode": "multi",

@@ -130,6 +130,28 @@ class GifTexts(unittest.TestCase):
             self.assertLessEqual(len(d.caption("1.4.0", ro, nodes)), 75)
 
 
+class Outcome(unittest.TestCase):
+    """What Prometheus must hold before the recording stops, for Grafana to show the outcome."""
+
+    def test_a_halt_waits_for_the_rolled_back_bar(self):
+        queries = d.outcome_queries("6.6.6", "Halted")
+        self.assertIn('orbit_rollout_info{rollout="payload",target="6.6.6",phase="Halted"}', queries)
+        # The bars plot increase() of a counter: it needs two scrapes after the rollback.
+        self.assertIn('sum(increase(orbit_node_updates_total{result="rolled_back"}[2m])) > 0', queries)
+
+    def test_a_success_waits_for_the_succeeded_bar(self):
+        self.assertIn('sum(increase(orbit_node_updates_total{result="succeeded"}[2m])) > 0',
+                      d.outcome_queries("1.4.0", "Succeeded"))
+
+    def test_the_bars_query_is_the_dashboards(self):
+        # Same counter and window as the "Node updates by outcome" panel.
+        import json
+        import pathlib
+        board = pathlib.Path(__file__).parents[2] / "gitops/platform/monitoring/dashboards/demo.json"
+        exprs = [t["expr"] for p in json.loads(board.read_text())["panels"] for t in p.get("targets", [])]
+        self.assertIn("sum by (result) (increase(orbit_node_updates_total[2m]))", exprs)
+
+
 class Render(unittest.TestCase):
     def test_rows_show_cloud_state_and_link(self):
         nodes = [node("sat-4", "scaleway", "gamma", version="1.4.0", phase="verifying", rid=RID),
