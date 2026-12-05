@@ -181,13 +181,15 @@ def main() -> int:
                         f"{args.version}. Wrong version released? Ctrl-C and record --version {seen}")
                 if "t_start" not in meta and seen == args.version:
                     meta["t_start"] = time.time()
-                    meta["moments"].append({"t": meta["t_start"], "what": "release applied"})
+                    # Worded on the spec alone: the operator may already be at the canary.
+                    meta["moments"].append({"t": meta["t_start"], "what": "release applied",
+                                            "caption": dashboard.caption(args.version, {"spec": spec}, nodes)})
                     log(f"Flux applied {args.version}: the rollout starts")
                 if st.get("targetVersion") == args.version and (st.get("phase"), st.get("currentWave")) != last:
                     last = (st.get("phase"), st.get("currentWave"))
                     if last[0] and "t_start" in meta:
                         meta["moments"].append({"t": time.time(), "what": f"{last[0]}, wave index {last[1]}"})
-                if meta["moments"] and ro:
+                if meta["moments"] and meta["moments"][-1]["what"] != "release applied" and ro:
                     meta["moments"][-1]["caption"] = dashboard.caption(args.version, ro, nodes)
                 if st.get("targetVersion") == args.version and st.get("phase") in ("Succeeded", "Halted"):
                     if "t_end" not in meta:
