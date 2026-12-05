@@ -123,6 +123,33 @@ class GifTexts(unittest.TestCase):
         self.assertEqual(big, "✖ 6.6.6 stopped at the canary")
         self.assertIn("the 4 other satellites never got it", sub)
 
+    def test_a_caption_freezes_once_it_names_the_canary(self):
+        moment = {"what": "Progressing, wave index 0"}
+        # Dispatched, not yet acknowledged: no name yet, the caption keeps following the hub.
+        d.settle_caption(moment, "1.4.0", rollout(wave=0), [node("sat-5", "scaleway")])
+        self.assertEqual(moment["caption"], "Canary first: one satellite gets 1.4.0")
+        d.settle_caption(moment, "1.4.0", rollout(wave=0), [node("sat-5", "scaleway", rid=RID)])
+        self.assertEqual(moment["caption"], "Canary first: sat-5 (Scaleway) gets 1.4.0")
+        # The next wave's nodes adopt the run before the poll sees the rollout's new wave:
+        # the canary's caption must not take them in.
+        later = [node(n, c, rid=RID) for n, c in (("sat-1", "gcp"), ("sat-2", "gcp"), ("sat-5", "scaleway"))]
+        d.settle_caption(moment, "1.4.0", rollout(wave=0), later)
+        self.assertEqual(moment["caption"], "Canary first: sat-5 (Scaleway) gets 1.4.0")
+
+    def test_later_waves_keep_following_the_hub(self):
+        # Wave 2's clouds are those of the satellites it reached: they come over a few polls.
+        moment = {"what": "Progressing, wave index 1"}
+        d.settle_caption(moment, "1.4.0", rollout(wave=1), [node("sat-5", "scaleway", rid=RID), node("sat-1", "gcp")])
+        self.assertEqual(moment["caption"], "Canary healthy: 1.4.0 to the rest of the fleet, on Scaleway")
+        d.settle_caption(moment, "1.4.0", rollout(wave=1),
+                         [node("sat-5", "scaleway", rid=RID), node("sat-1", "gcp", rid=RID)])
+        self.assertEqual(moment["caption"], "Canary healthy: 1.4.0 to the rest of the fleet, on GCP and Scaleway")
+
+    def test_the_release_moment_keeps_its_caption(self):
+        moment = {"what": "release applied", "caption": "Pull request merged: Flux applies 1.4.0 to the hub"}
+        d.settle_caption(moment, "1.4.0", rollout(wave=0), [node("sat-5", "scaleway", rid=RID)])
+        self.assertEqual(moment["caption"], "Pull request merged: Flux applies 1.4.0 to the hub")
+
     def test_gif_texts_fit_their_band(self):
         # 1700 px wide at 36 px bold: about 75 characters.
         nodes = [node(f"sat-{i}", "scaleway", rid=RID, phase="rolled-back") for i in range(1, 3)]

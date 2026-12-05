@@ -169,6 +169,19 @@ def caption(target: str, rollout: dict | None, nodes: list[dict]) -> str:
     return f"Canary healthy: {target} to the rest of the fleet{_clouds(nodes_in_fleet(nodes, rollout), ', on ')}"
 
 
+def settle_caption(moment: dict, target: str, rollout: dict, nodes: list[dict]) -> None:
+    """Rewords a key moment's caption from the hub's state, until the next moment. The
+    canary's caption freezes once it names the canary: the next wave's nodes may adopt the
+    run before a poll sees the rollout's new wave, and must not join it. The release moment
+    is worded once, when noted."""
+    if moment.get("what") == "release applied" or moment.get("named"):
+        return
+    moment["caption"] = caption(target, rollout, nodes)
+    status = rollout.get("status", {})
+    canary = status.get("phase") == "Progressing" and int(status.get("currentWave", 0)) == 0
+    moment["named"] = canary and any(touched(n, rollout) for n in nodes)
+
+
 def opening(target: str, phase: str, nodes: list[dict]) -> tuple[str, str]:
     """The GIF's opening message: what is about to happen, before it happens."""
     clouds = len({cloud_of(n) for n in nodes if cloud_of(n)})
