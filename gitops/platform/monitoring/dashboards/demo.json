@@ -200,12 +200,12 @@
     {
       "id": 3,
       "type": "timeseries",
-      "title": "Satellites by version and cloud",
-      "description": "Satellites per version and provider (orbit.io/provider), stacked: the top of the stack is the whole fleet, each band the satellites on one version in one cloud. The legend gives the current count: a version left in the last 10 min (the demo shows 5) counts 0. Metrics are scraped every 30 s.",
+      "title": "GCP satellites by version",
+      "description": "Satellites on GCP (orbit.io/provider=gcp) per version, one line each at its real count: during a release the old version goes down as the new one goes up. A version left in the last 10 min (the demo shows 5) reads 0. Metrics are scraped every 30 s.",
       "gridPos": {
         "x": 0,
         "y": 5,
-        "w": 24,
+        "w": 12,
         "h": 7
       },
       "targets": [
@@ -214,9 +214,9 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "count by (version, provider) (orbit_edgenode_info) or (0 * count by (version, provider) (max_over_time(orbit_edgenode_info[10m])))",
+          "expr": "count by (version) (orbit_edgenode_info{provider=\"gcp\"}) or (0 * count by (version) (max_over_time(orbit_edgenode_info{provider=\"gcp\"}[10m])))",
           "refId": "A",
-          "legendFormat": "{{version}} · {{provider}}"
+          "legendFormat": "{{version}}"
         }
       ],
       "fieldConfig": {
@@ -227,14 +227,83 @@
           "custom": {
             "drawStyle": "line",
             "lineInterpolation": "stepAfter",
-            "lineWidth": 2,
-            "fillOpacity": 25,
+            "lineWidth": 3,
+            "fillOpacity": 0,
             "stacking": {
-              "mode": "normal"
+              "mode": "none"
             },
             "showPoints": "never",
             "spanNulls": true,
-            "axisLabel": "satellites"
+            "axisLabel": "satellites",
+            "axisSoftMax": 3
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "last"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Scaleway satellites by version",
+      "description": "Satellites on Scaleway (orbit.io/provider=scaleway) per version, one line each at its real count: during a release the old version goes down as the new one goes up. A version left in the last 10 min (the demo shows 5) reads 0. Metrics are scraped every 30 s.",
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "count by (version) (orbit_edgenode_info{provider=\"scaleway\"}) or (0 * count by (version) (max_over_time(orbit_edgenode_info{provider=\"scaleway\"}[10m])))",
+          "refId": "A",
+          "legendFormat": "{{version}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 3,
+            "fillOpacity": 0,
+            "stacking": {
+              "mode": "none"
+            },
+            "showPoints": "never",
+            "spanNulls": true,
+            "axisLabel": "satellites",
+            "axisSoftMax": 3
+          },
+          "color": {
+            "mode": "palette-classic-by-name"
           }
         },
         "overrides": []
