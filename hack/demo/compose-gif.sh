@@ -14,7 +14,7 @@
 # SPEED (default 4): playback speed, said in the title bar. LEAD (default 6): real seconds
 # kept before Flux applied the release. PAUSE (default 2.5): seconds held at each key moment,
 # PAUSE_AFTER (default 3) real seconds after it, once the terminal shows it. OPENING (3),
-# ZOOM (2.5 each) and END (3): seconds of the opening message, of each zoomed field and of
+# ZOOM (4 each) and END (3): seconds of the opening message, of each zoomed field and of
 # the closing card; INTRO=0 drops the opening and the zooms. HEADLINE, SUBLINE, VERDICT,
 # VERDICT_SUB replace the texts record.py worded. FPS (default 8), WIDTH (1400), COLORS
 # (128), LOSSY (gifsicle, 60): the size levers. TITLE: the title bar's text.
@@ -23,7 +23,7 @@ set -euo pipefail
 rec=${1:?usage: compose-gif.sh <recording dir> <out.gif>}
 out=${2:?usage: compose-gif.sh <recording dir> <out.gif>}
 SPEED=${SPEED:-4} LEAD=${LEAD:-6} PAUSE=${PAUSE:-2.5} PAUSE_AFTER=${PAUSE_AFTER:-3}
-OPENING=${OPENING:-3} ZOOM=${ZOOM:-2.5} END=${END:-3} INTRO=${INTRO:-1}
+OPENING=${OPENING:-3} ZOOM=${ZOOM:-4} END=${END:-3} INTRO=${INTRO:-1}
 FPS=${FPS:-8} WIDTH=${WIDTH:-1400} COLORS=${COLORS:-128} LOSSY=${LOSSY:-60}
 TITLE=${TITLE:-"Orbit · a GitOps rollout across GKE and Scaleway · recorded live, ${SPEED}× speed"}
 MAX_BYTES=${MAX_BYTES:-10000000} # GitHub does not render README images above 10 MB

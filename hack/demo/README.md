@@ -16,7 +16,7 @@ Two things live here:
 | Grafana | `Orbit / Demo` dashboard | Five large panels on the same metrics as Fleet and Rollouts, sized for half a GIF. |
 | Filming | `record.py` | One headless Chromium (Playwright) films both in real time, on one clock: `dashboard.py` served by `ttyd`, Grafana in kiosk mode through a port-forward. |
 | Texts | `dashboard.py` | What the GIF says in large type, worded from the hub's state: the opening message (what is about to happen), a subtitle per key moment, the closing verdict. `record.py` stores them in `meta.json`. |
-| Assembly | `compose-gif.sh` | The opening message (3 s) and two fields zoomed in (2.5 s each: each satellite's cloud and version, then Grafana's versions per cloud), then both halves side by side, each under its title, sped up (`SPEED`, default 4×), held at each key moment (`PAUSE`, 2.5 s) under its subtitle, then the verdict (3 s). `INTRO=0` and `END=0` drop the cards; `HEADLINE`, `SUBLINE`, `VERDICT`, `VERDICT_SUB` reword them. Every card is a still: one frame each. Refuses anything over GitHub's 10 MB. |
+| Assembly | `compose-gif.sh` | The opening message (3 s) and two fields zoomed in (4 s each: each satellite's cloud and version, then Grafana's versions per cloud), then both halves side by side, each under its title, sped up (`SPEED`, default 4×), held at each key moment (`PAUSE`, 2.5 s) under its subtitle, then the verdict (3 s). `INTRO=0` and `END=0` drop the cards; `HEADLINE`, `SUBLINE`, `VERDICT`, `VERDICT_SUB` reword them. Every card is a still: one frame each. Refuses anything over GitHub's 10 MB. |
 
 **Nothing is scripted or edited.** The narration is derived from the hub's state, not
 typed; the release is a pull request merged during the recording; the only cut is the wait
