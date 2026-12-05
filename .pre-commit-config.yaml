@@ -13,6 +13,9 @@ repos:
       - id: check-merge-conflict
       - id: check-added-large-files
         args: [--maxkb=500]
+        # The README's demo GIFs (hack/demo): each must stay under GitHub's 10 MB,
+        # which compose-gif.sh enforces.
+        exclude: ^docs/images/demo/[^/]+\.gif$
       - id: detect-private-key
       - id: no-commit-to-branch
         args: [--branch, main]
