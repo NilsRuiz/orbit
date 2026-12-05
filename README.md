@@ -8,6 +8,22 @@
 [![agent](https://github.com/NilsRuiz/orbit/actions/workflows/agent.yml/badge.svg?branch=main)](https://github.com/NilsRuiz/orbit/actions/workflows/agent.yml)
 [![operator](https://github.com/NilsRuiz/orbit/actions/workflows/operator.yml/badge.svg?branch=main)](https://github.com/NilsRuiz/orbit/actions/workflows/operator.yml)
 
+## See it run
+
+Filmed live on the multi-cloud dev fleet (GKE hub, satellites on GCP and Scaleway), sped
+up: the hub's state on the left, Grafana on the right. How they are made:
+[hack/demo](hack/demo/README.md).
+
+**A release is a pull request.** Merging it is the only action: the canary first, then the
+rest of the fleet, on both clouds.
+
+![Release 1.4.0 across GCP and Scaleway](docs/images/demo/cross-cloud.gif)
+
+**A bad version never reaches the fleet.** The canary's agent finds 6.6.6 unhealthy, rolls
+back by itself, and the rollout halts: the other satellites never receive it.
+
+![Release 6.6.6 stopped at its canary](docs/images/demo/canary.gif)
+
 ## Why this project
 
 Edge nodes are many, far away, resource-constrained and only **intermittently connected**

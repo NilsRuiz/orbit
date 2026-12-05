@@ -59,15 +59,18 @@ The k3d satellites have no `orbit.io/provider` label: their cloud shows as `—`
 ## Record on the multi-cloud fleet
 
 The fleet up (`docs/runbooks/cloud-demo.md`, multi-cloud), all five satellites Reachable,
-the `cross-cloud` Fleet lined up on one version (a release once the Scaleway nodes have
-registered, #193). Then, for each GIF, start `record.py`, and merge the release's pull
-request when it says "filming":
+the `cross-cloud` Fleet lined up on one version and the Rollout `Succeeded` (a release once
+the Scaleway nodes have registered, #193): each GIF starts from a stable fleet. Then, for
+each GIF, start `record.py`, and merge the release's pull request when it says "filming".
+To film 6.6.6 again, the canary must first succeed an update: an agent does not retry the
+last version that failed on it until one succeeds.
 
 ```bash
 export HUB_CONTEXT=gke_<PROJECT_ID>_europe-west1-b_orbit-hub-dev
 export GRAFANA_PASSWORD=…                   # docs/runbooks/cloud-demo.md, Monitoring
 ~/.cache/orbit/demo-venv/bin/python hack/demo/record.py --version 1.4.0 --name cross-cloud
-hack/demo/compose-gif.sh .cache/demo/cross-cloud-<date> docs/images/demo/cross-cloud.gif
+# Five satellites changing: 6 fps keeps it under 10 MB.
+FPS=6 hack/demo/compose-gif.sh .cache/demo/cross-cloud-<date> docs/images/demo/cross-cloud.gif
 
 ~/.cache/orbit/demo-venv/bin/python hack/demo/record.py --version 6.6.6 --name canary
 # The canary's verification makes this one longer: 5× and 6 fps keep it under 10 MB.
