@@ -35,12 +35,13 @@ seconds_of() { ffprobe -v error -show_entries format=duration -of csv=p=0 "$1" |
 in_range() { [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]; }
 
 # 6 s of lead + 26 s of rollout at 4× speed (8 s), 2 pauses of 2.5 s, a 3 s opening message,
-# 2 zoomed fields of 4 s and a 3 s closing card: 27 s, 1400 px wide with the title bar.
+# 2 zoomed fields of 4 s, the film's last frame held 2.5 s and a 3 s closing card: 29.5 s,
+# 1400 px wide with the title bar.
 SPEED=4 "$here/compose-gif.sh" "$rec" "$tmp/out/demo.gif"
 info=$(gifsicle --info "$tmp/out/demo.gif")
 grep -q "logical screen 1400x" <<<"$info" || fail "width is not 1400: $info"
 secs=$(seconds_of "$tmp/out/demo.gif")
-in_range "$secs" 26 28 || fail "plays ${secs}s, expected 27 s"
+in_range "$secs" 29 31 || fail "plays ${secs}s, expected 29.5 s"
 
 # The film alone (INTRO=0 END=0 PAUSE=0): 8 s.
 INTRO=0 END=0 PAUSE=0 "$here/compose-gif.sh" "$rec" "$tmp/plain.gif" >/dev/null
