@@ -5,7 +5,7 @@
 #      left, the versions per cloud on the right);
 #   2. the film: terminal and Grafana side by side, each under its title, sped up, held at
 #      each key moment, under a subtitle in large type that says what just happened;
-#   3. the closing card on the film's last frame: the outcome.
+#   3. the film's last frame, held, then the closing card on it: the outcome.
 # Every added part is a still: one frame each in the GIF. The result must stay under
 # GitHub's 10 MB.
 #
@@ -13,10 +13,11 @@
 #
 # SPEED (default 4): playback speed, said in the title bar. LEAD (default 6): real seconds
 # kept before Flux applied the release. PAUSE (default 2.5): seconds held at each key moment,
-# PAUSE_AFTER (default 5) real seconds after it, once the terminal shows it (a refresh
-# of the terminal view takes a few seconds on a cloud hub, its kubectl calls go over the
-# Internet). OPENING (3), ZOOM (4 each) and END (3): seconds of the opening message, of
-# each zoomed field and of the closing card; INTRO=0 drops the opening and the zooms. HEADLINE, SUBLINE, VERDICT,
+# PAUSE_AFTER (default 5) real seconds after it, once the terminal shows it (a refresh of
+# the terminal view takes a few seconds on a cloud hub, its kubectl calls go over the
+# Internet). OPENING (3), ZOOM (4 each), HOLD (2.5) and END (3): seconds of the opening
+# message, of each zoomed field, of the film's last frame and of the closing card; INTRO=0
+# drops the opening and the zooms, END=0 the last two. HEADLINE, SUBLINE, VERDICT,
 # VERDICT_SUB replace the texts record.py worded. FPS (default 8), WIDTH (1400), COLORS
 # (128), LOSSY (gifsicle, 60): the size levers. TITLE: the title bar's text.
 set -euo pipefail
@@ -24,7 +25,7 @@ set -euo pipefail
 rec=${1:?usage: compose-gif.sh <recording dir> <out.gif>}
 out=${2:?usage: compose-gif.sh <recording dir> <out.gif>}
 SPEED=${SPEED:-4} LEAD=${LEAD:-6} PAUSE=${PAUSE:-2.5} PAUSE_AFTER=${PAUSE_AFTER:-5}
-OPENING=${OPENING:-3} ZOOM=${ZOOM:-4} END=${END:-3} INTRO=${INTRO:-1}
+OPENING=${OPENING:-3} ZOOM=${ZOOM:-4} HOLD=${HOLD:-2.5} END=${END:-3} INTRO=${INTRO:-1}
 FPS=${FPS:-8} WIDTH=${WIDTH:-1400} COLORS=${COLORS:-128} LOSSY=${LOSSY:-60}
 TITLE=${TITLE:-"Orbit · a GitOps rollout across GKE and Scaleway · recorded live, ${SPEED}× speed"}
 MAX_BYTES=${MAX_BYTES:-10000000} # GitHub does not render README images above 10 MB
@@ -133,9 +134,12 @@ if [ "$END" != 0 ] && [ -n "$verdict" ]; then
   [ "$(jq -r '.phase // empty' "$meta")" = Halted ] && colour=0xf38ba8
   still end.png "$tmp/last.png" "[0]${dim},$(centered "$verdict" "$bold" 64 "$colour" 'h/2-90'),
     $(centered "${VERDICT_SUB:-$(text_of verdict_sub)}" "$regular" 34 0xcdd6f4 'h/2+10')"
-  parts+=(end.png "$END")
+  # The last frame first, as filmed: Grafana's outcome bar shows only in the film's last
+  # seconds (a counter's increase needs two scrapes), then the card dims it.
+  cp "$tmp/last.png" "$tmp/hold.png"
+  parts+=(hold.png "$HOLD" end.png "$END")
 else
-  END=0
+  END=0 HOLD=0
 fi
 
 # --- 3. The GIF -----------------------------------------------------------------------------
@@ -165,9 +169,9 @@ gifsicle -O3 --lossy="$LOSSY" "$tmp/raw.gif" -o "$tmp/out.gif"
 size=$(stat -c %s "$tmp/out.gif")
 LC_ALL=C awk -v o="$out" -v f="$(gifsicle --info "$tmp/out.gif" | awk '/images/ {print $3; exit}')" -v s="$size" \
   -v r="$(stat -c %s "$tmp/raw.gif")" -v d="$dur" -v sp="$SPEED" -v n="$held" -v p="$PAUSE" \
-  -v op="$OPENING" -v z="$ZOOM" -v e="$END" \
-  'BEGIN { printf "%s: %d frames, %.1f MB (%.1f MB before gifsicle), %.0f s: %.1f s opening and zooms, %.0f s at %s× speed, %d pauses of %ss, %s s closing\n",
-           o, f, s / 1e6, r / 1e6, op + 2 * z + d / sp + n * p + e, op + 2 * z, d / sp, sp, n, p, e }'
+  -v op="$OPENING" -v z="$ZOOM" -v e="$END" -v h="$HOLD" \
+  'BEGIN { printf "%s: %d frames, %.1f MB (%.1f MB before gifsicle), %.0f s: %.1f s opening and zooms, %.0f s at %s× speed, %d pauses of %ss, %s s on the last frame, %s s closing\n",
+           o, f, s / 1e6, r / 1e6, op + 2 * z + d / sp + n * p + h + e, op + 2 * z, d / sp, sp, n, p, h, e }'
 if [ "$size" -gt "$MAX_BYTES" ]; then
   echo "over GitHub's 10 MB: not written. Try FPS=6, LOSSY=100, WIDTH=1200 or SPEED=5." >&2
   exit 1
