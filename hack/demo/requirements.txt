@@ -1,0 +1,2 @@
+# hack/demo/record.py only (hack/demo/README.md): films the terminal view and Grafana.
+playwright==1.65.3
