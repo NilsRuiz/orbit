@@ -84,8 +84,10 @@ def node_names(nodes: list[dict]) -> str:
     )
 
 
-def narrate(target: str, rollout: dict | None, nodes: list[dict]) -> tuple[str, str]:
+def narrate(target: str, rollout: dict | None, nodes: list[dict],
+            now: dt.datetime | None = None) -> tuple[str, str]:
     """The headline and its detail line, from the hub's state only."""
+    now = now or dt.datetime.now(dt.timezone.utc)
     spec = (rollout or {}).get("spec", {})
     status = (rollout or {}).get("status", {})
     if not rollout or spec.get("targetVersion") != target:
@@ -104,13 +106,19 @@ def narrate(target: str, rollout: dict | None, nodes: list[dict]) -> tuple[str, 
         return (f"✔ {target} runs on {len(run)} satellites across {clouds_phrase(run)}, from one pull request.",
                 "Nobody logged in to a satellite: the agents pulled it, the hub only watched.")
     if phase == "Halted":
-        rolled = [n for n in run if n.get("status", {}).get("phase") == "rolled-back"]
-        spared = max(0, int(status.get("nodes", 0)) - len(run))
-        who = node_names(rolled) if rolled else "the canary"
+        who, spared = _halted(rollout, nodes)
         return (f"✖ {who} rejected {target} and rolled back by itself: the rollout halted.",
                 f"The {spared} other satellite{'s' if spared != 1 else ''} of {fleet} never received it.")
     if phase == "Paused":
         return (f"Rollout paused at wave {wave + 1}/{waves} (spec.paused): nothing moves until Git says so.", "")
+    if phase == "Progressing" and status.get("soakUntil"):
+        # The wave passed its gate; the operator waits pauseFor before the next one.
+        left = (dt.datetime.fromisoformat(status["soakUntil"].replace("Z", "+00:00")) - now).total_seconds()
+        nxt = "the rest of the fleet" if wave + 2 >= waves else f"wave {wave + 2}"
+        wait = f"{left:.0f} s " if left >= 1 else ""
+        who = "the canary" if wave == 0 else f"wave {wave + 1}"
+        return (f"Wave {wave + 1}/{waves} passed the health gate: watching {who} {wait}before {nxt}",
+                f"If a satellite of {fleet} fails now, the rollout halts before going further.")
     if phase == "Progressing" and wave == 0:
         return (f"Wave 1/{waves} · canary first: {node_names(run) or '…'} → {target}",
                 "Its agent verifies the new version and rolls back by itself if it stays unhealthy.")
@@ -118,6 +126,74 @@ def narrate(target: str, rollout: dict | None, nodes: list[dict]) -> tuple[str, 
         return (f"Wave {wave + 1}/{waves} · the canary passed the health gate: {target} to the rest of {fleet}",
                 f"Across {clouds_phrase(nodes_in_fleet(nodes, rollout))}, at the same time.")
     return (f"Rollout {phase}: {target} to {fleet}.", "")
+
+
+# --- The GIF's texts: record.py stores them, compose-gif.sh draws them in large type ---------
+
+NUMBERS = {2: "two", 3: "three"}
+
+
+def _clouds(nodes: list[dict], prefix: str) -> str:
+    """ ", on GCP and Scaleway", or nothing when the satellites have no cloud label."""
+    phrase = clouds_phrase(nodes)
+    return f"{prefix}{phrase}" if phrase != "the fleet" else ""
+
+
+def _halted(rollout: dict, nodes: list[dict]) -> tuple[str, int]:
+    """Who rolled back, and how many satellites of the fleet the run never reached."""
+    run = [n for n in nodes if touched(n, rollout)]
+    rolled = [n for n in run if n.get("status", {}).get("phase") == "rolled-back"]
+    spared = max(0, int(rollout.get("status", {}).get("nodes", 0)) - len(run))
+    return (node_names(rolled) if rolled else "the canary"), spared
+
+
+def caption(target: str, rollout: dict | None, nodes: list[dict]) -> str:
+    """The GIF's subtitle at a key moment: what just happened, in a few words."""
+    spec = (rollout or {}).get("spec", {})
+    status = (rollout or {}).get("status", {})
+    if not rollout or spec.get("targetVersion") != target:
+        return f"A pull request releases {target}: waiting for its merge"
+    if status.get("targetVersion") != target or not status.get("phase"):
+        return f"Pull request merged: Flux applies {target} to the hub"
+    phase = status["phase"]
+    run = [n for n in nodes if touched(n, rollout)]
+    wave = int(status.get("currentWave", 0))
+    if phase == "Succeeded":
+        return f"✔ {target} on {len(run)} satellites across {clouds_phrase(run)}"
+    if phase == "Halted":
+        return f"✖ {_halted(rollout, nodes)[0]} rolled back {target} by itself: halted"
+    if phase == "Paused":
+        return f"Rollout paused at wave {wave + 1}: nothing moves until Git says so"
+    if wave == 0:
+        return f"Canary first: {node_names(run) or 'one satellite'} gets {target}"
+    return f"Canary healthy: {target} to the rest of the fleet{_clouds(nodes_in_fleet(nodes, rollout), ', on ')}"
+
+
+def opening(target: str, phase: str, nodes: list[dict]) -> tuple[str, str]:
+    """The GIF's opening message: what is about to happen, before it happens."""
+    clouds = len({cloud_of(n) for n in nodes if cloud_of(n)})
+    if phase == "Halted":
+        return (f"Release {target} is broken",
+                "The canary rejects it and rolls back by itself: the rest of the fleet never gets it.")
+    many = f", {NUMBERS.get(clouds, clouds)} clouds" if clouds > 1 else ""
+    return (f"Release {target}: one pull request{many}",
+            f"A canary first, then the rest of the fleet{_clouds(nodes, ', on ')}.")
+
+
+def verdict(target: str, rollout: dict | None, nodes: list[dict]) -> tuple[str, str]:
+    """The GIF's closing card: the outcome, as the hub saw it."""
+    status = (rollout or {}).get("status", {})
+    if status.get("targetVersion") != target:
+        return "", ""
+    if status.get("phase") == "Halted":
+        who, spared = _halted(rollout, nodes)
+        return (f"✖ {target} stopped at the canary",
+                f"{who} rolled back by itself · the {spared} other satellite{'s' if spared != 1 else ''} never got it")
+    if status.get("phase") == "Succeeded":
+        run = [n for n in nodes if touched(n, rollout)]
+        return (f"✔ {target} on {len(run)} satellites",
+                f"{_clouds(run, '')}{' · ' if _clouds(run, '') else ''}one pull request · nobody logged in to a satellite")
+    return "", ""
 
 
 def nodes_in_fleet(nodes: list[dict], rollout: dict | None) -> list[dict]:
@@ -201,7 +277,7 @@ def event_rows(events: list[dict], limit: int = 7) -> list[str]:
 def render(target: str, state: dict) -> str:
     nodes = sorted(state["nodes"], key=lambda n: n["metadata"]["name"])
     rollout = state.get("rollout")
-    headline, detail = narrate(target, rollout, nodes)
+    headline, detail = narrate(target, rollout, nodes, state.get("now"))
     title = f" {BOLD}ORBIT{RESET}{GREY} · GitOps fleet management · one fleet, two clouds{RESET}"
     out = [title, f"{GREY}{'─' * WIDTH}{RESET}"]
     # The narration wraps under its marker rather than overflowing the recording, in a block

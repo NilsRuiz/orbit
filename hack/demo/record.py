@@ -5,7 +5,10 @@
 
 Then merge the release's pull request: the recording waits for Flux to apply it, follows
 the rollout to Succeeded or Halted, and keeps filming until the hub's Prometheus has the
-outcome (scraped every 30 s), plus one Grafana refresh, so Grafana's side ends up to date. hack/demo/compose-gif.sh turns the result into the GIF.
+outcome (scraped every 30 s), plus one Grafana refresh, so Grafana's side ends up to date.
+Along the way it notes the key moments and words the GIF's texts (dashboard.py: the
+opening message, a subtitle per moment, the verdict) in meta.json; hack/demo/compose-gif.sh
+turns the result into the GIF.
 
 Both pages are filmed by one headless Chromium (Playwright), in real time, on one clock:
   - the terminal: hack/demo/dashboard.py served by ttyd, read-only;
@@ -30,12 +33,12 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+import dashboard  # the GIF's texts, worded as the terminal view words them
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 TERM_SIZE = {"width": 840, "height": 720}
 GRAFANA_SIZE = {"width": 860, "height": 720}
-# Both halves side by side, plus the band compose-gif.sh titles each half with.
-INTRO_SIZE = {"width": TERM_SIZE["width"] + GRAFANA_SIZE["width"], "height": TERM_SIZE["height"] + 36}
 PROMETHEUS_QUERY = "/api/v1/namespaces/monitoring/services/kube-prometheus-stack-prometheus:9090/proxy/api/v1/query"
 # Once Prometheus has the outcome: one Grafana refresh (5 s) and a few seconds to read it.
 GRAFANA_LINGER = 15
@@ -84,6 +87,12 @@ def prometheus_has(ctx: str, query: str) -> bool:
         return bool(json.loads(res.stdout)["data"]["result"])
     except (json.JSONDecodeError, KeyError, TypeError):
         return False
+
+
+def edgenodes(ctx: str) -> list[dict]:
+    res = subprocess.run(["kubectl", "--context", ctx, "get", "edgenodes", "-o", "json"],
+                         capture_output=True, text=True, timeout=15)
+    return json.loads(res.stdout).get("items", []) if res.returncode == 0 else []
 
 
 def rollout(ctx: str) -> dict:
@@ -135,12 +144,6 @@ def main() -> int:
             grafana = f"http://127.0.0.1:{gport}"
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
-            # The opening card (how to read the GIF), at the size of the two halves side by side.
-            card = browser.new_page(viewport=INTRO_SIZE)
-            card.goto((HERE / "intro.html").as_uri())
-            card.screenshot(path=str(out / "intro.png"))
-            card.close()
-            meta["intro"] = "intro.png"
             pages = {}
             for side, size in (("terminal", TERM_SIZE), ("grafana", GRAFANA_SIZE)):
                 ctx_b = browser.new_context(viewport=size, color_scheme="dark",
@@ -159,13 +162,24 @@ def main() -> int:
             log(f"filming: merge the pull request releasing {args.version} now")
 
             deadline = time.time() + args.timeout
-            # Key moments, where compose-gif.sh pauses the GIF for reading: the release
-            # applied (the merged pull request), then each change of the run's phase or wave.
-            meta["moments"], last = [], None
+            # Key moments, where compose-gif.sh pauses the GIF and changes its subtitle: the
+            # release applied (the merged pull request), then each change of the run's phase or
+            # wave. A moment's caption follows the hub until the next one: the canary's
+            # satellite is named once the operator dispatched to it.
+            meta["moments"], last, nodes = [], None, []
+            # The version the hub targets before the release: any other one is a typo away
+            # from the one awaited (6.6.6. for 6.6.6), said at once rather than at the timeout.
+            before, warned = rollout(ctx).get("spec", {}).get("targetVersion"), None
             while time.time() < deadline:
                 ro = rollout(ctx)
                 spec, st = ro.get("spec", {}), ro.get("status", {})
-                if "t_start" not in meta and spec.get("targetVersion") == args.version:
+                nodes = edgenodes(ctx) if "t_start" in meta or spec.get("targetVersion") == args.version else nodes
+                seen = spec.get("targetVersion")
+                if "t_start" not in meta and seen not in (before, args.version, warned):
+                    warned = seen
+                    log(f"the hub now targets {seen!r}, not {args.version!r}: still waiting for "
+                        f"{args.version}. Wrong version released? Ctrl-C and record --version {seen}")
+                if "t_start" not in meta and seen == args.version:
                     meta["t_start"] = time.time()
                     meta["moments"].append({"t": meta["t_start"], "what": "release applied"})
                     log(f"Flux applied {args.version}: the rollout starts")
@@ -173,6 +187,8 @@ def main() -> int:
                     last = (st.get("phase"), st.get("currentWave"))
                     if last[0] and "t_start" in meta:
                         meta["moments"].append({"t": time.time(), "what": f"{last[0]}, wave index {last[1]}"})
+                if meta["moments"] and ro:
+                    meta["moments"][-1]["caption"] = dashboard.caption(args.version, ro, nodes)
                 if st.get("targetVersion") == args.version and st.get("phase") in ("Succeeded", "Halted"):
                     if "t_end" not in meta:
                         meta["t_end"], meta["phase"] = time.time(), st["phase"]
@@ -194,6 +210,11 @@ def main() -> int:
             else:
                 raise RuntimeError(f"no end of the rollout to {args.version} within {args.timeout}s")
             meta["t_stop"] = time.time()
+            # The opening message and the closing verdict, now that the outcome is known.
+            headline, subline = dashboard.opening(args.version, meta["phase"], nodes)
+            big, sub = dashboard.verdict(args.version, ro, nodes)
+            meta["texts"] = {"headline": headline, "subline": subline, "verdict": big, "verdict_sub": sub}
+            meta["nodes"] = len(nodes)
             for side, (bctx, page) in pages.items():
                 bctx.close()  # writes the video
                 meta[side]["video"] = str(Path(page.video.path()).relative_to(out))

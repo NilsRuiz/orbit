@@ -41,6 +41,19 @@ class Narrate(unittest.TestCase):
         self.assertEqual(head, "Wave 1/2 · canary first: sat-4 (Scaleway) → 1.4.0")
         self.assertIn("rolls back by itself", detail)
 
+    def test_soak_after_the_canary_passed(self):
+        nodes = [node("sat-4", "scaleway", version="1.4.0", rid=RID)]
+        ro = rollout(wave=0)
+        ro["status"]["soakUntil"] = "2026-12-04T18:42:33Z"
+        now = d.dt.datetime(2026, 12, 4, 18, 42, 13, tzinfo=d.dt.timezone.utc)
+        head, detail = d.narrate("1.4.0", ro, nodes, now)
+        self.assertEqual(head, "Wave 1/2 passed the health gate: watching the canary 20 s before the rest of the fleet")
+        self.assertIn("cross-cloud", detail)
+        # Once the soak is over and the next wave not started yet, no countdown below zero.
+        head, _ = d.narrate("1.4.0", ro, nodes, now + d.dt.timedelta(seconds=30))
+        self.assertIn("before the rest of the fleet", head)
+        self.assertNotIn("-", head.split("canary")[1])
+
     def test_second_wave_spans_both_clouds(self):
         nodes = [node("sat-4", "scaleway", rid=RID), node("sat-1", "gcp", rid=RID)]
         head, detail = d.narrate("1.4.0", rollout(wave=1), nodes)
@@ -63,6 +76,58 @@ class Narrate(unittest.TestCase):
     def test_no_provider_label_still_narrates(self):
         head, _ = d.narrate("1.2.0", rollout(target="1.2.0"), [node("sat-1", rid=RID)])
         self.assertEqual(head, "Wave 1/2 · canary first: sat-1 → 1.2.0")
+
+
+class GifTexts(unittest.TestCase):
+    """The GIF's opening message, subtitles and verdict: short, readable when scaled down."""
+
+    def cross_cloud(self, phase="Succeeded"):
+        return [node("sat-1", "gcp", version="1.4.0", rid=RID), node("sat-4", "scaleway", version="1.4.0", rid=RID),
+                node("sat-9", "scaleway", constellation="beta")]
+
+    def test_captions_follow_the_release(self):
+        nodes = self.cross_cloud()
+        cases = [
+            (rollout(status_target="1.3.0", phase="Succeeded"), "Pull request merged: Flux applies 1.4.0 to the hub"),
+            (rollout(wave=0), "Canary first: sat-1 (GCP), sat-4 (Scaleway) gets 1.4.0"),
+            (rollout(wave=1), "Canary healthy: 1.4.0 to the rest of the fleet, on GCP and Scaleway"),
+            (rollout(phase="Succeeded", wave=1), "✔ 1.4.0 on 2 satellites across GCP and Scaleway"),
+        ]
+        for ro, want in cases:
+            with self.subTest(want=want):
+                self.assertEqual(d.caption("1.4.0", ro, nodes), want)
+
+    def test_caption_of_a_halt_names_who_rolled_back(self):
+        nodes = [node("sat-4", "scaleway", version="1.3.0", phase="rolled-back", rid=RID)]
+        self.assertEqual(d.caption("6.6.6", rollout(target="6.6.6", phase="Halted"), nodes),
+                         "✖ sat-4 (Scaleway) rolled back 6.6.6 by itself: halted")
+
+    def test_captions_without_clouds_do_not_name_any(self):
+        nodes = [node("sat-1", version="1.4.0", rid=RID)]
+        self.assertEqual(d.caption("1.4.0", rollout(wave=1), nodes), "Canary healthy: 1.4.0 to the rest of the fleet")
+
+    def test_opening_says_what_is_about_to_happen(self):
+        head, sub = d.opening("1.4.0", "Succeeded", self.cross_cloud())
+        self.assertEqual(head, "Release 1.4.0: one pull request, two clouds")
+        self.assertIn("canary first", sub.lower())
+        head, sub = d.opening("6.6.6", "Halted", self.cross_cloud())
+        self.assertEqual(head, "Release 6.6.6 is broken")
+        self.assertIn("never gets it", sub)
+
+    def test_verdict_sums_up_the_outcome(self):
+        big, sub = d.verdict("1.4.0", rollout(phase="Succeeded", wave=1), self.cross_cloud())
+        self.assertEqual(big, "✔ 1.4.0 on 2 satellites")
+        self.assertIn("GCP and Scaleway", sub)
+        nodes = [node("sat-4", "scaleway", phase="rolled-back", rid=RID)]
+        big, sub = d.verdict("6.6.6", rollout(target="6.6.6", phase="Halted", nodes=5), nodes)
+        self.assertEqual(big, "✖ 6.6.6 stopped at the canary")
+        self.assertIn("the 4 other satellites never got it", sub)
+
+    def test_gif_texts_fit_their_band(self):
+        # 1700 px wide at 36 px bold: about 75 characters.
+        nodes = [node(f"sat-{i}", "scaleway", rid=RID, phase="rolled-back") for i in range(1, 3)]
+        for ro in (rollout(wave=0), rollout(phase="Halted"), rollout(phase="Succeeded")):
+            self.assertLessEqual(len(d.caption("1.4.0", ro, nodes)), 75)
 
 
 class Render(unittest.TestCase):

@@ -14,14 +14,15 @@ ffmpeg -hide_banner -loglevel error -f lavfi -i "testsrc2=size=840x720:rate=25:d
   -c:v libvpx -b:v 1M "$rec/terminal/t.webm"
 ffmpeg -hide_banner -loglevel error -f lavfi -i "testsrc2=size=860x720:rate=25:duration=40" \
   -c:v libvpx -b:v 1M "$rec/grafana/g.webm"
-# The opening card, at the size of the two halves and their title band.
-ffmpeg -hide_banner -loglevel error -f lavfi -i "color=c=0x1e1e2e:size=1700x756" -frames:v 1 "$rec/intro.png"
-# Two key moments inside the cut, one before it (ignored).
+# Two key moments inside the cut, one before it (ignored), and the texts record.py words.
 cat >"$rec/meta.json" <<'EOF'
 {"version": "1.4.0", "t_ready": 1000.0, "t_start": 1010.0, "t_end": 1025.0, "t_stop": 1036.0,
- "moments": [{"t": 1001.0, "what": "before the cut"}, {"t": 1010.0, "what": "release applied"},
-             {"t": 1025.0, "what": "Succeeded, wave index 1"}],
- "intro": "intro.png",
+ "phase": "Succeeded", "nodes": 5,
+ "moments": [{"t": 1001.0, "what": "before the cut", "caption": "Never shown"},
+             {"t": 1010.0, "what": "release applied", "caption": "Pull request merged: Flux applies 1.4.0 to the hub"},
+             {"t": 1025.0, "what": "Succeeded, wave index 1", "caption": "✔ 1.4.0 on 5 satellites across GCP and Scaleway"}],
+ "texts": {"headline": "Release 1.4.0: one pull request, two clouds", "subline": "A canary first.",
+           "verdict": "✔ 1.4.0 on 5 satellites", "verdict_sub": "GCP and Scaleway · one pull request"},
  "terminal": {"t0": 999.0, "video": "terminal/t.webm"},
  "grafana": {"t0": 999.5, "video": "grafana/g.webm"}}
 EOF
@@ -33,22 +34,28 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 seconds_of() { ffprobe -v error -show_entries format=duration -of csv=p=0 "$1" | awk '{ printf "%d", $1 + 0.5 }'; }
 in_range() { [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]; }
 
-# 6 s of lead + 26 s of rollout at 4× speed (8 s), 2 pauses of 2.5 s, an 8 s intro: 21 s,
-# 1400 px wide with the title bar.
+# 6 s of lead + 26 s of rollout at 4× speed (8 s), 2 pauses of 2.5 s, a 3 s opening message,
+# 2 zoomed fields of 2.5 s and a 3 s closing card: 24 s, 1400 px wide with the title bar.
 SPEED=4 "$here/compose-gif.sh" "$rec" "$tmp/out/demo.gif"
 info=$(gifsicle --info "$tmp/out/demo.gif")
 grep -q "logical screen 1400x" <<<"$info" || fail "width is not 1400: $info"
 secs=$(seconds_of "$tmp/out/demo.gif")
-in_range "$secs" 20 22 || fail "plays ${secs}s, expected 21 s"
+in_range "$secs" 23 25 || fail "plays ${secs}s, expected 24 s"
 
-# Without the intro (INTRO=0) and without pauses (PAUSE=0): the cut alone, 8 s.
-INTRO=0 PAUSE=0 "$here/compose-gif.sh" "$rec" "$tmp/plain.gif" >/dev/null
+# The film alone (INTRO=0 END=0 PAUSE=0): 8 s.
+INTRO=0 END=0 PAUSE=0 "$here/compose-gif.sh" "$rec" "$tmp/plain.gif" >/dev/null
 secs=$(seconds_of "$tmp/plain.gif")
-in_range "$secs" 7 9 || fail "plays ${secs}s without intro and pauses, expected 8 s"
-# The pauses alone add 5 s.
-INTRO=0 "$here/compose-gif.sh" "$rec" "$tmp/paused.gif" >/dev/null
+in_range "$secs" 7 9 || fail "plays ${secs}s, film alone, expected 8 s"
+# The pauses add 5 s.
+INTRO=0 END=0 "$here/compose-gif.sh" "$rec" "$tmp/paused.gif" >/dev/null
 secs=$(seconds_of "$tmp/paused.gif")
 in_range "$secs" 12 14 || fail "plays ${secs}s with pauses only, expected 13 s"
+# A recording without texts (an older record.py) gets neither opening nor closing card.
+mkdir -p "$tmp/bare" && jq 'del(.texts)' "$rec/meta.json" >"$tmp/bare/meta.json"
+ln -s "$rec/terminal" "$rec/grafana" "$tmp/bare/"
+"$here/compose-gif.sh" "$tmp/bare" "$tmp/bare.gif" >/dev/null
+secs=$(seconds_of "$tmp/bare.gif")
+in_range "$secs" 12 14 || fail "plays ${secs}s without texts, expected 13 s"
 
 # Over the size limit: refused, nothing written.
 if MAX_BYTES=1000 "$here/compose-gif.sh" "$rec" "$tmp/big.gif" 2>/dev/null; then fail "a GIF over the limit was accepted"; fi
