@@ -201,7 +201,7 @@
       "id": 3,
       "type": "timeseries",
       "title": "Satellites by version and cloud",
-      "description": "Satellites per version and provider (orbit.io/provider), stacked: the top of the stack is the whole fleet, each band the satellites on one version in one cloud. The legend gives the current count. Metrics are scraped every 30 s.",
+      "description": "Satellites per version and provider (orbit.io/provider), stacked: the top of the stack is the whole fleet, each band the satellites on one version in one cloud. The legend gives the current count: a version left in the last 10 min (the demo shows 5) counts 0. Metrics are scraped every 30 s.",
       "gridPos": {
         "x": 0,
         "y": 5,
@@ -214,7 +214,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "count by (version, provider) (orbit_edgenode_info)",
+          "expr": "count by (version, provider) (orbit_edgenode_info) or (0 * count by (version, provider) (max_over_time(orbit_edgenode_info[10m])))",
           "refId": "A",
           "legendFormat": "{{version}} · {{provider}}"
         }
@@ -241,11 +241,11 @@
       },
       "options": {
         "legend": {
-          "displayMode": "table",
-          "placement": "right",
+          "displayMode": "list",
+          "placement": "bottom",
           "showLegend": true,
           "calcs": [
-            "lastNotNull"
+            "last"
           ]
         },
         "tooltip": {
