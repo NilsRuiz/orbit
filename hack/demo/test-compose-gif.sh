@@ -18,7 +18,7 @@ ffmpeg -hide_banner -loglevel error -f lavfi -i "testsrc2=size=860x720:rate=25:d
 cat >"$rec/meta.json" <<'EOF'
 {"version": "1.4.0", "t_ready": 1000.0, "t_start": 1010.0, "t_end": 1025.0, "t_stop": 1036.0,
  "phase": "Succeeded", "nodes": 5,
- "moments": [{"t": 1001.0, "what": "before the cut", "caption": "Never shown"},
+ "moments": [{"t": 990.0, "what": "before the cut", "caption": "Never shown"},
              {"t": 1010.0, "what": "release applied", "caption": "Pull request merged: Flux applies 1.4.0 to the hub"},
              {"t": 1025.0, "what": "Succeeded, wave index 1", "caption": "✔ 1.4.0 on 5 satellites across GCP and Scaleway"}],
  "texts": {"headline": "Release 1.4.0: one pull request, two clouds", "subline": "A canary first.",
