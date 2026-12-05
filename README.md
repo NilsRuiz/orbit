@@ -11,8 +11,7 @@
 ## See it run
 
 Filmed live on the multi-cloud dev fleet (GKE hub, satellites on GCP and Scaleway), sped
-up: the hub's state on the left, Grafana on the right. How they are made:
-[hack/demo](hack/demo/README.md).
+up: the hub's state on the left, Grafana on the right.
 
 **A release is a pull request.** Merging it is the only action: the canary first, then the
 rest of the fleet, on both clouds.
