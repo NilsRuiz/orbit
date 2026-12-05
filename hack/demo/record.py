@@ -165,8 +165,8 @@ def main() -> int:
             deadline = time.time() + args.timeout
             # Key moments, where compose-gif.sh pauses the GIF and changes its subtitle: the
             # release applied (the merged pull request), then each change of the run's phase or
-            # wave. A moment's caption follows the hub until the next one: the canary's
-            # satellite is named once the operator dispatched to it.
+            # wave. A moment's caption follows the hub until it names the run's satellites
+            # (dashboard.settle_caption): the canary is named once it adopted the run.
             meta["moments"], last, nodes = [], None, []
             # The version the hub targets before the release: any other one is a typo away
             # from the one awaited (6.6.6. for 6.6.6), said at once rather than at the timeout.
@@ -190,8 +190,8 @@ def main() -> int:
                     last = (st.get("phase"), st.get("currentWave"))
                     if last[0] and "t_start" in meta:
                         meta["moments"].append({"t": time.time(), "what": f"{last[0]}, wave index {last[1]}"})
-                if meta["moments"] and meta["moments"][-1]["what"] != "release applied" and ro:
-                    meta["moments"][-1]["caption"] = dashboard.caption(args.version, ro, nodes)
+                if meta["moments"] and ro:
+                    dashboard.settle_caption(meta["moments"][-1], args.version, ro, nodes)
                 if st.get("targetVersion") == args.version and st.get("phase") in ("Succeeded", "Halted"):
                     if "t_end" not in meta:
                         meta["t_end"], meta["phase"] = time.time(), st["phase"]
